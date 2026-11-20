@@ -110,6 +110,9 @@
         <button id="btn-mode-staff" class="btn btn-sm btn-outline-light rounded-pill px-3 py-1 interactive" onclick="switchViewMode('staff')">
           <i class="fa-solid fa-boxes-packing me-1"></i> 交流會暫時倉 (<span id="top-vault-count">0</span>)
         </button>
+        <button id="btn-swap-staff-logout" class="btn btn-sm btn-outline-danger rounded-pill px-2 py-1 d-none" onclick="logoutSwapStaff()" title="登出工作人員模式">
+          <i class="fa-solid fa-right-from-bracket"></i>
+        </button>
         <a href="/farm/natural-farm.html" class="btn btn-sm btn-outline-secondary rounded-pill px-2 py-1 text-light">
           <i class="fa-solid fa-arrow-left"></i>
         </a>
@@ -426,11 +429,8 @@
           </div>
 
           <div class="d-flex justify-content-center gap-2">
-            <button class="btn btn-sm btn-outline-light rounded-pill px-4" data-bs-dismiss="modal">
+            <button class="btn btn-sm btn-primary-custom rounded-pill px-4" data-bs-dismiss="modal">
               完成關閉
-            </button>
-            <button class="btn btn-sm btn-primary-custom rounded-pill px-4" onclick="switchViewMode('staff'); bootstrap.Modal.getInstance(document.getElementById('intakeSuccessModal')).hide();">
-              查看暫時倉看板
             </button>
           </div>
         </div>
@@ -586,6 +586,31 @@
               關閉
             </button>
           </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. Staff Auth Modal for Temporary Vault -->
+  <div class="modal fade" id="farmStaffModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content farm-modal-dialog">
+        <div class="farm-modal-header d-flex justify-content-between align-items-center">
+          <h5 class="modal-title fw-bold text-white"><i class="fa-solid fa-shield-halved text-warning me-2"></i>交流會工作人員驗證</h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body p-4">
+          <p class="small text-muted mb-3">「交流會暫時倉」包含現場種子查驗與編碼轉庫作業，僅限授權工作人員進入。</p>
+          <form onsubmit="submitSwapStaffLogin(event)">
+            <div class="mb-3">
+              <label for="swapStaffPasswordInput" class="form-label small text-light">工作人員專屬密碼</label>
+              <input type="password" id="swapStaffPasswordInput" class="form-control" placeholder="請輸入工作人員密碼" autocomplete="current-password" required>
+            </div>
+            <div id="swapStaffError" class="alert alert-danger py-2 small d-none" role="alert"></div>
+            <button id="btnSwapStaffSubmit" type="submit" class="btn btn-primary-custom w-100 rounded-pill fw-bold interactive">
+              驗證並切換至暫時倉看板
+            </button>
+          </form>
         </div>
       </div>
     </div>

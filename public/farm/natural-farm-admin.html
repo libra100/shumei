@@ -63,12 +63,38 @@
         <a href="/farm/natural-farm.html" target="_blank" class="btn btn-sm btn-outline-success rounded-pill px-3 py-1 interactive">
           <i class="fa-solid fa-arrow-up-right-from-square me-1"></i> 預覽前台
         </a>
-        <a href="/youth/admin.html" class="btn btn-sm btn-secondary-custom rounded-pill px-2 px-md-3 py-1 text-decoration-none">
-          <i class="fa-solid fa-users me-1"></i> <span class="d-none d-md-inline">青年系統</span>
-        </a>
+        <button id="btnFarmStaffLogout" type="button" onclick="logoutFarmStaff()" class="btn btn-sm btn-outline-danger rounded-pill px-3 py-1 interactive">
+          <i class="fa-solid fa-right-from-bracket me-1"></i> 登出後台
+        </button>
       </div>
     </div>
   </header>
+
+  <!-- Farm Staff Dedicated Auth Layer -->
+  <div id="farm-staff-auth-layer" class="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center p-3" style="z-index: 2000; background: rgba(7, 16, 12, 0.92); backdrop-filter: blur(18px);">
+    <div class="glass-card p-4 shadow-lg" style="max-width: 420px; width: 100%; border: 1px solid rgba(82, 183, 136, 0.35);">
+      <div class="text-center mb-3">
+        <div class="fs-2 mb-2">🛡️</div>
+        <h4 class="fw-bold text-white mb-1">自然農法工作人員後台驗證</h4>
+        <p class="small text-muted mb-0">此區域為獨立農事工作人員後台，請輸入專屬管理密碼進入系統。</p>
+      </div>
+      <form onsubmit="submitFarmStaffLogin(event)">
+        <div class="mb-3">
+          <label for="farmStaffPasswordInput" class="form-label small text-light">工作人員專屬密碼</label>
+          <input type="password" id="farmStaffPasswordInput" class="form-control" placeholder="請輸入工作人員密碼" autocomplete="current-password" required>
+        </div>
+        <div id="farmStaffAuthError" class="alert alert-danger py-2 small d-none" role="alert"></div>
+        <button id="btnFarmStaffLogin" type="submit" class="btn btn-primary-custom w-100 py-2 interactive fw-bold">
+          驗證並進入營運後台
+        </button>
+      </form>
+      <div class="text-center mt-3 pt-2 border-top border-secondary border-opacity-25">
+        <a href="/farm/natural-farm.html" class="small text-muted text-decoration-none">
+          <i class="fa-solid fa-arrow-left me-1"></i> 返回自然農法活動前台
+        </a>
+      </div>
+    </div>
+  </div>
 
   <!-- Admin Main Layout -->
   <div class="container-fluid">

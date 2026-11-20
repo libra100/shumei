@@ -149,7 +149,7 @@
             </div>
             <div class="col-md-6">
               <label class="form-label text-xs font-bold">手機號碼 *</label>
-              <input type="tel" id="self-phone" required placeholder="例如：0912345678" class="form-control bg-dark border-secondary text-white" />
+              <input type="tel" id="self-phone" required placeholder="例如：0911-000-000" class="form-control bg-dark border-secondary text-white" />
             </div>
             <div class="col-md-6">
               <label class="form-label text-xs font-bold">帶來的種子名稱 *</label>
@@ -361,6 +361,24 @@
       <button onclick="closeRegistrationModalAndProceed()" class="btn btn-primary w-full py-3 rounded-xl font-bold interactive glow-cyan">
         前往選種
       </button>
+    </div>
+  </div>
+
+  <!-- Staff Auth Modal -->
+  <div id="changeStaffModal" class="d-none fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md px-4">
+    <div class="glass-card max-w-sm w-full py-5 px-4 border border-secondary border-opacity-50">
+      <div class="flex justify-between items-center mb-3">
+        <h3 class="h5 font-bold text-white mb-0">🛡️ 工作人員後台驗證</h3>
+        <button type="button" onclick="closeChangeStaffModal()" class="text-slate-400 hover:text-white bg-transparent border-0 text-lg">&times;</button>
+      </div>
+      <p class="text-xs text-slate-300 mb-3">進入核對額度、掃碼分裝與出關核對後台，請輸入工作人員專屬密碼。</p>
+      <form onsubmit="submitChangeStaffLogin(event)">
+        <input type="password" id="changeStaffPasswordInput" class="form-control mb-3 bg-dark text-white border-secondary" placeholder="請輸入工作人員密碼" autocomplete="current-password" required>
+        <div id="changeStaffError" class="alert alert-danger py-2 text-xs d-none" role="alert"></div>
+        <button id="btnChangeStaffSubmit" type="submit" class="btn btn-primary w-full py-2 rounded-xl font-bold interactive glow-cyan">
+          驗證並切換至後台模式
+        </button>
+      </form>
     </div>
   </div>
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'shumei-pwa-v1.27';
+const CACHE_NAME = 'shumei-pwa-v1.29';
 const ASSETS = [
   '/',
   '/index.html',
@@ -11,7 +11,6 @@ const ASSETS = [
   '/youth/group.html',
   '/youth/seminar.html',
   '/youth/lineage.html',
-  '/youth/list.html',
   '/farm/natural-farm.html',
   '/farm/natural-farm-admin.html',
   '/seed/change.html',
@@ -29,7 +28,6 @@ const ASSETS = [
   '/js/group.js',
   '/js/seminar.js',
   '/js/lineage.js',
-  '/js/list.js',
   '/js/front.js',
   '/js/training.js',
   '/js/jyorei.js',

@@ -7,8 +7,10 @@
       "**/node_modules/**"
     ],
     "redirects": [
-      { "source": "/list.html", "destination": "/youth/list.html", "type": 301 },
-      { "source": "/list", "destination": "/youth/list.html", "type": 301 },
+      { "source": "/list.html", "destination": "/youth/admin.html", "type": 301 },
+      { "source": "/list", "destination": "/youth/admin.html", "type": 301 },
+      { "source": "/youth/list.html", "destination": "/youth/admin.html", "type": 301 },
+      { "source": "/youth/list", "destination": "/youth/admin.html", "type": 301 },
       { "source": "/admin.html", "destination": "/youth/admin.html", "type": 301 },
       { "source": "/admin", "destination": "/youth/admin.html", "type": 301 },
       { "source": "/cadres.html", "destination": "/youth/cadres.html", "type": 301 },
@@ -36,6 +38,7 @@
       { "source": "/events.html", "destination": "/activities/events.html", "type": 301 },
       { "source": "/events", "destination": "/activities/events.html", "type": 301 },
       { "source": "/shumei", "destination": "/scheduling/index.html", "type": 301 },
+      { "source": "/shumei-front.html", "destination": "/scheduling/front.html", "type": 301 },
       { "source": "/shumei-front", "destination": "/scheduling/front.html", "type": 301 },
       { "source": "/front", "destination": "/scheduling/front.html", "type": 301 },
       { "source": "/front.html", "destination": "/scheduling/front.html", "type": 301 },
@@ -43,6 +46,9 @@
       { "source": "/trace/:code", "destination": "/farm/natural-farm.html?trace=:code", "type": 302 },
       { "source": "/trace", "destination": "/farm/natural-farm.html#grain-memory", "type": 302 }
     ]
+  },
+  "firestore": {
+    "rules": "firestore.rules"
   },
   "functions": {
     "source": "functions"

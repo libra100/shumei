@@ -2,7 +2,7 @@
   "name": "functions",
   "description": "Cloud Functions for Firebase",
   "scripts": {
-    "test": "node test/test_reminders.js",
+    "test": "node test/test_reminders.js && node test/test_name_resolver.js && node test/test_auth_handlers.js",
     "serve": "firebase serve --only functions",
     "shell": "firebase functions:shell",
     "start": "npm run shell",

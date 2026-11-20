@@ -113,16 +113,34 @@ const DEFAULT_TEMP_VAULT_ITEMS = [
   }
 ];
 
+const SWAP_STAFF_AUTH_ENDPOINT = 'https://asia-east1-shumei-2025.cloudfunctions.net/verifyFarmStaffPassword';
+
 // App State
 let tempVaultItems = JSON.parse(localStorage.getItem('SHUMEI_SWAP_TEMP_VAULT')) || DEFAULT_TEMP_VAULT_ITEMS;
 let activeProcessingItem = null;
 let html5QrScanner = null;
 
+async function isFarmStaffAuthenticated() {
+  const user = auth.currentUser;
+  if (user) {
+    try {
+      const tokenRes = await user.getIdTokenResult();
+      if (tokenRes && tokenRes.claims && tokenRes.claims.farmStaff === true) {
+        return true;
+      }
+    } catch (_) {}
+  }
+  return sessionStorage.getItem('SHUMEI_FARM_STAFF_AUTH') === 'true' && Boolean(user && !user.isAnonymous);
+}
+
 // Initialize on Load
-document.addEventListener('DOMContentLoaded', () => {
-  renderTempVaultTable();
-  updateVaultKPIs();
-  fetchFirestoreTempVault();
+document.addEventListener('DOMContentLoaded', async () => {
+  const isStaff = await isFarmStaffAuthenticated();
+  const logoutBtn = document.getElementById('btn-swap-staff-logout');
+  if (logoutBtn) logoutBtn.classList.toggle('d-none', !isStaff);
+  if (isStaff) {
+    fetchFirestoreTempVault();
+  }
 });
 
 // Toast notification helper
@@ -158,19 +176,38 @@ function showToast(message, type = 'success') {
 }
 
 // Switch between Public Intake view and Staff Temp Vault view
-function switchViewMode(mode) {
+async function switchViewMode(mode) {
   const viewPublic = document.getElementById('view-public');
   const viewStaff = document.getElementById('view-staff');
   const btnPublic = document.getElementById('btn-mode-public');
   const btnStaff = document.getElementById('btn-mode-staff');
+  const logoutBtn = document.getElementById('btn-swap-staff-logout');
 
   if (mode === 'staff') {
+    const isStaff = await isFarmStaffAuthenticated();
+    if (!isStaff) {
+      const errEl = document.getElementById('swapStaffError');
+      const inputEl = document.getElementById('swapStaffPasswordInput');
+      if (errEl) {
+        errEl.classList.add('d-none');
+        errEl.innerText = '';
+      }
+      if (inputEl) inputEl.value = '';
+      const modalEl = document.getElementById('farmStaffModal');
+      if (modalEl) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+      }
+      return;
+    }
+
     viewPublic.style.display = 'none';
     viewStaff.style.display = 'block';
     btnPublic.classList.remove('btn-primary-custom');
     btnPublic.classList.add('btn-outline-light');
     btnStaff.classList.remove('btn-outline-light');
     btnStaff.classList.add('btn-primary-custom');
+    if (logoutBtn) logoutBtn.classList.remove('d-none');
+    fetchFirestoreTempVault();
     renderTempVaultTable();
     updateVaultKPIs();
   } else {
@@ -181,6 +218,65 @@ function switchViewMode(mode) {
     btnPublic.classList.remove('btn-outline-light');
     btnPublic.classList.add('btn-primary-custom');
   }
+}
+
+async function submitSwapStaffLogin(event) {
+  if (event && event.preventDefault) event.preventDefault();
+  const inputEl = document.getElementById('swapStaffPasswordInput');
+  const errEl = document.getElementById('swapStaffError');
+  const btnEl = document.getElementById('btnSwapStaffSubmit');
+  const password = (inputEl ? inputEl.value : '').trim();
+  if (!password) return;
+
+  if (errEl) {
+    errEl.classList.add('d-none');
+    errEl.innerText = '';
+  }
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.innerText = '驗證中...';
+  }
+
+  try {
+    const resp = await fetch(SWAP_STAFF_AUTH_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.ok || !data.customToken) {
+      throw new Error(data.error || '工作人員密碼錯誤或驗證服務無法使用');
+    }
+
+    sessionStorage.setItem('SHUMEI_FARM_STAFF_AUTH', 'true');
+    await auth.signInWithCustomToken(data.customToken);
+    if (inputEl) inputEl.value = '';
+    const modalEl = document.getElementById('farmStaffModal');
+    if (modalEl) bootstrap.Modal.getInstance(modalEl)?.hide();
+    await switchViewMode('staff');
+    showToast('🛡️ 已登入工作人員暫時倉模式', 'success');
+  } catch (err) {
+    if (errEl) {
+      errEl.innerText = err.message || '驗證失敗，請重新確認密碼';
+      errEl.classList.remove('d-none');
+    }
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.innerText = '驗證並切換至暫時倉看板';
+    }
+  }
+}
+
+async function logoutSwapStaff() {
+  sessionStorage.removeItem('SHUMEI_FARM_STAFF_AUTH');
+  try {
+    await auth.signOut();
+  } catch (_) {}
+  const logoutBtn = document.getElementById('btn-swap-staff-logout');
+  if (logoutBtn) logoutBtn.classList.add('d-none');
+  switchViewMode('public');
+  showToast('已登出工作人員模式，切換回民眾登記畫面', 'info');
 }
 
 // Sync from Firestore `seed_temp_vault`
@@ -203,8 +299,17 @@ function fetchFirestoreTempVault() {
 }
 
 // Submit Seed Intake Form (Public)
-function submitSeedIntake(e) {
+async function submitSeedIntake(e) {
   if (e && e.preventDefault) e.preventDefault();
+
+  try {
+    if (!auth.currentUser) {
+      await auth.signInAnonymously();
+    }
+  } catch (authErr) {
+    console.warn("Anonymous auth for seed intake failed:", authErr);
+  }
+  const currentUid = auth.currentUser ? auth.currentUser.uid : null;
 
   const providerName = document.getElementById('intakeProviderName').value.trim();
   const phone = document.getElementById('intakePhone').value.trim();
@@ -249,6 +354,7 @@ function submitSeedIntake(e) {
     region: region,
     traits: traits,
     notes: notes,
+    uid: currentUid,
     status: 'pending_review',
     storageLocation: 'ST-04 (暫時倉)',
     officialCode: '',

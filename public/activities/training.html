@@ -13,18 +13,6 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="秀明青年">
   <link rel="icon" href="/logo.png" type="image/png">
-  <script>
-    // 幹部管理頁面即時路由防護 (在 DOM 解析前立即阻斷一般信徒存取)
-    (function () {
-      var isLeader = sessionStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' || 
-                     localStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' || 
-                     localStorage.getItem('SHUMEI_USER_ROLE') === 'leader';
-      if (!isLeader) {
-        var role = localStorage.getItem('SHUMEI_USER_ROLE');
-        window.location.replace(role === 'member' ? '/member/index.html' : '/index.html');
-      }
-    })();
-  </script>
   <script src="/js/pwa.js" defer></script>
   <meta name="view-transition" content="same-origin">
   <script src="/js/unified-nav.js" defer></script>
@@ -215,7 +203,6 @@
     <div class="training-header-nav d-none d-lg-flex align-items-center gap-1">
       <a href="/youth/admin.html">青年名單</a>
       <a href="/scheduling/">值班排程</a>
-      <a href="/scheduling/front.html">現場櫃檯</a>
       <a href="/youth/group.html">分組</a>
       <a href="/youth/seminar.html">座談會</a>
       <a href="/activities/training.html" class="active">研修排班</a>
@@ -225,7 +212,7 @@
       <button onclick="handleSignOut()">登出</button>
     </div>
 
-    <div class="d-flex gap-2">
+    <div id="training-cadre-actions" class="d-none gap-2">
       <button class="btn btn-sm btn-secondary-custom py-1 px-2 interactive" onclick="exportTrainingExcel()" style="font-size: 11px;">
         <i class="fa-solid fa-file-excel me-1 text-success"></i>匯出
       </button>
@@ -239,20 +226,20 @@
   <main class="container-fluid px-2 px-md-3 py-2 py-md-3" style="max-width: 1400px;">
     
     <!-- Navigation Tabs (Compact) -->
-    <div class="tab-pills mb-2 mb-md-3">
-      <div class="tab-pill active" onclick="switchTrainingTab('shifts')">
+    <div id="training-tab-pills" class="tab-pills d-none mb-2 mb-md-3">
+      <div id="tab-pill-shifts" class="tab-pill active" onclick="switchTrainingTab('shifts')">
         <i class="fa-solid fa-broom me-1"></i> 執事排班大表
       </div>
-      <div class="tab-pill" onclick="switchTrainingTab('my-schedule')">
+      <div id="tab-pill-my-schedule" class="tab-pill" onclick="switchTrainingTab('my-schedule')">
         <i class="fa-solid fa-user-clock me-1"></i> 個人任務查詢
       </div>
-      <div class="tab-pill" onclick="switchTrainingTab('visitation')">
+      <div id="tab-pill-visitation" class="tab-pill" onclick="switchTrainingTab('visitation')">
         <i class="fa-solid fa-map-location-dot me-1"></i> 家庭拜訪計劃表
       </div>
     </div>
 
     <!-- TAB 1: 執事排班大表 -->
-    <section id="tab-shifts">
+    <section id="tab-shifts" class="d-none">
       <div class="glass-card noise-overlay p-2 p-md-3 mb-2 mb-md-3">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
           <div class="d-flex flex-wrap align-items-center gap-2">
@@ -297,10 +284,13 @@
     </section>
 
     <!-- TAB 2: 個人任務查詢 -->
-    <section id="tab-my-schedule" class="d-none">
+    <section id="tab-my-schedule">
       <div class="glass-card noise-overlay p-2 p-md-3 mb-2 mb-md-3">
         <h2 class="h6 text-white mb-1">個人研修任務卡</h2>
         <p class="text-muted small mb-2" style="font-size: 12px;">輸入您的姓名，即刻查詢您每日的打掃與炊事煮飯職責：</p>
+        <div id="personal-camp-banner" class="p-2 px-3 mb-3 rounded-3 small d-flex flex-wrap justify-content-between align-items-center gap-2" style="background: rgba(0, 243, 255, 0.08); border: 1px solid rgba(0, 243, 255, 0.25); color: #e2e8f0;">
+          <span><i class="fa-solid fa-calendar-day me-1 text-info"></i>讀取最新研修排班資料中...</span>
+        </div>
         
         <div class="row g-2 align-items-center mb-3" style="max-width: 450px;">
           <div class="col-8 col-md-9">
@@ -357,7 +347,7 @@
           <div class="row g-3">
             <div class="col-12 col-md-6">
               <label class="form-label text-light small">研修活動名稱</label>
-              <input type="text" id="cfg-camp-name" class="form-control bg-dark text-white border-secondary" value="2026 青年特別研修會">
+              <input type="text" id="cfg-camp-name" class="form-control bg-dark text-white border-secondary" placeholder="例如：2026 青年特別研修會">
             </div>
             <div class="col-6 col-md-3">
               <label class="form-label text-light small">研修天數 (1~7天)</label>
@@ -369,7 +359,7 @@
             </div>
             <div class="col-12">
               <label class="form-label text-light small">日籍老師 / 指導幹部名冊 (逗號分隔)</label>
-              <input type="text" id="cfg-teachers" class="form-control bg-dark text-white border-secondary" value="中島先生, 田中老師, 林部長">
+              <input type="text" id="cfg-teachers" class="form-control bg-dark text-white border-secondary" placeholder="例如：中島先生, 田中老師, 林部長">
             </div>
             <div class="col-12">
               <div class="d-flex justify-content-between align-items-center mb-1">

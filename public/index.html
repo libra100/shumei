@@ -350,8 +350,6 @@
 
         <!-- 輔助公開功能捷徑 (低調簡潔，不搶主畫面) -->
         <div class="footer-links stagger-item" style="animation-delay: 250ms;">
-          <a href="/scheduling/front.html">現場櫃檯</a>
-          <span>•</span>
           <a href="/activities/jyorei.html">淨靈打卡</a>
           <span>•</span>
           <a href="/farm/natural-farm.html">自然農法</a>
@@ -404,6 +402,59 @@
               <button type="submit" id="btnSubmitLeaderPassword" class="btn btn-sm btn-info text-dark fw-bold px-4 py-2 interactive" style="border-radius: 10px; background: #00F3FF; border: none;">
                 <span id="pwdSubmitSpinner" class="spinner-border spinner-border-sm me-1 d-none" role="status" aria-hidden="true"></span>
                 <span id="pwdSubmitText">確認登入</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- 首次幹部 Google 帳號綁定 Modal (方案 A+B) -->
+    <div class="modal fade" id="googleCadreBindModal" tabindex="-1" aria-labelledby="googleCadreBindModalLabel" aria-hidden="true" data-bs-backdrop="static">
+      <div class="modal-dialog modal-dialog-centered" style="max-width: 430px;">
+        <div class="modal-content glass-card noise-overlay border border-info border-opacity-25 text-white" style="background: rgba(13, 20, 36, 0.96); backdrop-filter: blur(22px); border-radius: 22px;">
+          <div class="modal-header border-0 pb-1 pt-4 px-4">
+            <h5 class="modal-title fs-5 fw-bold text-white d-flex align-items-center gap-2" id="googleCadreBindModalLabel">
+              <span style="color: #00F3FF;">🛡️</span> 首次幹部 Google 帳號綁定
+            </h5>
+            <button type="button" class="btn-close btn-close-white" onclick="cancelGoogleCadreBinding()" aria-label="Close"></button>
+          </div>
+          <form id="googleCadreBindForm" onsubmit="submitGoogleCadreBinding(event); return false;">
+            <div class="modal-body px-4 py-2 text-start">
+              <p class="text-muted small mb-2">
+                偵測到您的 Google 帳號尚未授權為青年幹部。請輸入一次性幹部密碼與真實姓名完成綁定（往後即可一鍵登入）。
+              </p>
+
+              <div class="p-2 px-3 rounded-3 mb-3 d-flex align-items-center justify-content-between" style="background: rgba(0, 243, 255, 0.08); border: 1px solid rgba(0, 243, 255, 0.25);">
+                <span class="small text-muted">目前帳號：</span>
+                <strong class="small text-info font-monospace" id="bindGoogleEmailDisplay">-</strong>
+              </div>
+
+              <div class="mb-3">
+                <label for="bindGoogleNameInput" class="form-label small text-info fw-semibold">您的真實姓名 / 幹部名稱 <span class="text-danger">*</span></label>
+                <input type="text" class="form-control bg-dark text-white border-secondary border-opacity-50" id="bindGoogleNameInput" list="bind-cadre-names-datalist" placeholder="請輸入資料庫姓名（例如：蔡松恩）" required autocomplete="off" style="border-radius: 10px; font-size: 14px;">
+                <datalist id="bind-cadre-names-datalist"></datalist>
+                <div class="form-text text-muted" style="font-size: 11px;">
+                  既有名冊幹部將自動連結原權限；全新自填帳號預設為「唯讀檢視」，可請管理員開放編輯。
+                </div>
+              </div>
+
+              <div class="mb-3">
+                <label for="bindGooglePasswordInput" class="form-label small text-info fw-semibold">幹部認證密碼 <span class="text-danger">*</span></label>
+                <input type="password" class="form-control bg-dark text-white border-secondary border-opacity-50" id="bindGooglePasswordInput" placeholder="請輸入幹部認證密碼" required autocomplete="current-password" style="border-radius: 10px; font-size: 14px;">
+              </div>
+
+              <div id="bindGoogleAlert" class="alert alert-danger py-2 px-3 small d-none" role="alert">
+                驗證失敗，請重新確認後再試
+              </div>
+            </div>
+            <div class="modal-footer border-0 px-4 pb-4 pt-1 d-flex flex-column gap-2">
+              <button type="submit" id="btnSubmitGoogleBind" class="btn btn-sm btn-info text-dark fw-bold w-100 py-2 interactive" style="border-radius: 10px; background: #00F3FF; border: none;">
+                <span id="bindGoogleSpinner" class="spinner-border spinner-border-sm me-1 d-none" role="status" aria-hidden="true"></span>
+                <span id="bindGoogleBtnText">完成幹部綁定並登入</span>
+              </button>
+              <button type="button" class="btn btn-sm btn-outline-light w-100 py-2 interactive" onclick="switchGoogleUserToMember()" style="border-radius: 10px;">
+                我是一般信徒，改以信徒身分進入
               </button>
             </div>
           </form>

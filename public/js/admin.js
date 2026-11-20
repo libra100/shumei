@@ -9,46 +9,138 @@ const auth = firebase.auth();
 let day = new Date();
 
 var leader, write, pass, data;
+var canEditMode = false;
 const table = document.getElementById('body');
 
-auth.onAuthStateChanged((user) => {
-  if (user) {
-    if (user.isAnonymous) {
-      console.log("匿名管理員登入 UID:", user.uid);
-      initData();
+function applyAdminEditPermissions(allowEdit) {
+  canEditMode = allowEdit === true;
+  sessionStorage.setItem('SHUMEI_CAN_EDIT', canEditMode ? 'true' : 'false');
+  localStorage.setItem('SHUMEI_CAN_EDIT', canEditMode ? 'true' : 'false');
+
+  const btnHeaderAdd = document.getElementById('btn-header-add-member');
+  const btnFabAdd = document.getElementById('btn-fab-add-member');
+  const thColEdit = document.getElementById('th-col-edit');
+  const modeBadge = document.getElementById('admin-mode-badge');
+
+  if (btnHeaderAdd) btnHeaderAdd.classList.toggle('d-none', !canEditMode);
+  if (btnFabAdd) btnFabAdd.classList.toggle('d-none', !canEditMode);
+  if (thColEdit) thColEdit.classList.toggle('d-none', !canEditMode);
+  if (modeBadge) {
+    modeBadge.classList.remove('d-none');
+    if (canEditMode) {
+      modeBadge.innerText = '✏️ 編輯模式';
+      modeBadge.className = 'badge rounded-pill ms-2 bg-info bg-opacity-25 text-info border border-info border-opacity-50';
     } else {
-      // 驗證是否為管理員
-      db.collection('info').doc('admins').get().then((doc) => {
-        if (doc.exists) {
-          const emails = doc.data().emails || [];
-          if (emails.includes(user.email)) {
-            console.log("管理員登入 UID:", user.uid);
-            initData();
-          } else {
-            alert("權限不足，您將被導向唯讀頁面");
-            window.location.href = 'list.html';
-          }
-        } else {
-          alert("尚未設定管理員名單，您將被導向唯讀頁面");
-          window.location.href = 'list.html';
-        }
-      }).catch((error) => {
-        console.error("驗證權限時發生錯誤:", error);
-        window.location.href = 'list.html';
-      });
+      modeBadge.innerText = '👁️ 唯讀檢視';
+      modeBadge.className = 'badge rounded-pill ms-2 bg-warning bg-opacity-25 text-warning border border-warning border-opacity-50';
     }
-  } else {
-    window.location.href = '/index.html';
   }
+}
+
+auth.onAuthStateChanged(async (user) => {
+  if (!user) {
+    window.location.href = '/index.html';
+    return;
+  }
+
+  const isLeaderFlag = sessionStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' ||
+                       localStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' ||
+                       localStorage.getItem('SHUMEI_USER_ROLE') === 'leader';
+
+  if (user.isAnonymous || (!user.email && (user.uid || '').startsWith('cadre_pwd_'))) {
+    if (!isLeaderFlag) {
+      window.location.replace('/member/index.html');
+      return;
+    }
+    let claimCanEdit = sessionStorage.getItem('SHUMEI_CAN_EDIT') !== 'false' && localStorage.getItem('SHUMEI_CAN_EDIT') !== 'false';
+    try {
+      const tokenRes = await user.getIdTokenResult();
+      if (tokenRes && tokenRes.claims && typeof tokenRes.claims.canEdit === 'boolean') {
+        claimCanEdit = tokenRes.claims.canEdit;
+      }
+    } catch (_) {}
+    applyAdminEditPermissions(claimCanEdit);
+    console.log("幹部(密碼/匿名)登入 UID:", user.uid, "canEdit:", canEditMode);
+    initData();
+    return;
+  }
+
+  if (user.email) {
+    const emailLower = user.email.trim().toLowerCase();
+    try {
+      const [adminsDoc, editorsDoc, tokenRes] = await Promise.all([
+        db.collection('info').doc('admins').get().catch(() => null),
+        db.collection('info').doc('editors').get().catch(() => null),
+        user.getIdTokenResult().catch(() => ({ claims: {} }))
+      ]);
+      const claims = (tokenRes && tokenRes.claims) || {};
+      const adminsEmails = (adminsDoc && adminsDoc.exists && Array.isArray(adminsDoc.data().emails))
+        ? adminsDoc.data().emails.map(e => String(e || '').trim().toLowerCase())
+        : [];
+      const inAdmins = adminsEmails.includes(emailLower);
+
+      const edData = (editorsDoc && editorsDoc.exists) ? (editorsDoc.data() || {}) : {};
+      const edMap = edData.editors || {};
+      const emailToName = edData.emailToName || {};
+      const matchedKey = emailToName[emailLower] || Object.keys(edMap).find(k => String(edMap[k]?.email || '').trim().toLowerCase() === emailLower);
+      const matchedRec = matchedKey ? edMap[matchedKey] : null;
+
+      if (matchedRec && matchedRec.active === false) {
+        alert("您的幹部授權已暫停，將導向一般信徒專區。");
+        window.location.replace('/member/index.html');
+        return;
+      }
+
+      if (inAdmins || matchedRec || claims.cadre === true) {
+        const allowEdit = Boolean(
+          inAdmins ||
+          (matchedRec && matchedRec.canEdit === true) ||
+          claims.canEdit === true
+        );
+        sessionStorage.setItem('SHUMEI_LEADER_AUTH', 'true');
+        localStorage.setItem('SHUMEI_LEADER_AUTH', 'true');
+        localStorage.setItem('SHUMEI_USER_ROLE', 'leader');
+        applyAdminEditPermissions(allowEdit);
+        initData();
+      } else {
+        alert("您的 Google 帳號尚未綁定幹部身分，請先至登入頁完成幹部綁定。");
+        window.location.replace('/index.html');
+      }
+    } catch (error) {
+      console.error("驗證權限時發生錯誤:", error);
+      window.location.replace('/member/index.html');
+    }
+    return;
+  }
+
+  window.location.replace('/member/index.html');
 });
 
 function signOut() {
   sessionStorage.removeItem('SHUMEI_LEADER_AUTH');
+  sessionStorage.removeItem('SHUMEI_CAN_EDIT');
+  sessionStorage.removeItem('SHUMEI_CADRE_NAME');
   localStorage.removeItem('SHUMEI_LEADER_AUTH');
   localStorage.removeItem('SHUMEI_USER_ROLE');
+  localStorage.removeItem('SHUMEI_CAN_EDIT');
+  localStorage.removeItem('SHUMEI_CADRE_NAME');
   auth.signOut().then(() => {
     window.location.href = '/index.html';
   });
+}
+
+let isAbleInitialized = false;
+function applyInitialUrlSearchIfReady() {
+  if (!data || !isAbleInitialized) return;
+  const urlParams = new URLSearchParams(window.location.search);
+  const qParam = urlParams.get('q') || urlParams.get('search');
+  if (qParam && qParam.trim()) {
+    const searchInput = document.getElementById('search-input');
+    if (searchInput) {
+      searchInput.value = qParam.trim();
+      executeSearch(qParam.trim());
+    }
+  }
 }
 
 function initData() {
@@ -56,19 +148,20 @@ function initData() {
     .get()
     .then((querySnapshot) => {
       data = querySnapshot;
+      applyInitialUrlSearchIfReady();
     });
 
   db.collection('info')
     .doc('set')
     .get()
     .then((doc) => {
-      pass = doc.data().pass;
+      pass = doc.exists ? doc.data().pass : '';
       const user = auth.currentUser;
       const isLeaderAuth = sessionStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' || 
                            localStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' || 
                            localStorage.getItem('SHUMEI_USER_ROLE') === 'leader';
 
-      // 若在登入頁已完成幹部密碼驗證，自動啟用幹部權限，免除重複彈出輸入密碼視窗
+      // 若在登入頁或白名單已完成幹部驗證，自動啟用檢視/編輯權限
       if (isLeaderAuth) {
         able();
         return;
@@ -80,18 +173,17 @@ function initData() {
           if (uDoc.exists && uDoc.data().allowDirectLogin === true) {
             able();
           } else {
-            userRef.set({ 
-              allowDirectLogin: uDoc.exists ? uDoc.data().allowDirectLogin : false, 
-              email: user.email, 
-              name: user.displayName || '', 
-              lastLogin: firebase.firestore.FieldValue.serverTimestamp() 
-            }, { merge: true }).catch(err => console.warn("Failed to update allowed_users:", err));
             login();
           }
-        }).catch(err => {
-          console.error("Failed to read allowed_users:", err);
+        }).catch(() => {
           login();
         });
+      } else {
+        login();
+      }
+    }).catch(() => {
+      if (sessionStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' || localStorage.getItem('SHUMEI_LEADER_AUTH') === 'true') {
+        able();
       } else {
         login();
       }
@@ -147,16 +239,64 @@ function syncEditorsRegistry() {
 }
 
 function able() {
-  getDate('青年部');
-  remove();
-  const btnUpload = document.getElementById('btn_upload');
-  if (btnUpload) {
-    btnUpload.setAttribute('onclick', 'get_date()');
+  isAbleInitialized = true;
+  const urlParams = new URLSearchParams(window.location.search);
+  const qParam = urlParams.get('q') || urlParams.get('search');
+
+  if (qParam && qParam.trim() && data) {
+    // 若 URL 帶搜尋關鍵字且名冊已就緒，初始化選單並直接搜尋
+    const list_lead = document.getElementById('leader');
+    if (list_lead) {
+      list_lead.innerHTML = '<option></option><option>大學生</option><option>青年部</option><option>男子部</option>';
+      get_lead(list_lead);
+    }
+    applyInitialUrlSearchIfReady();
+  } else {
+    getDate('青年部');
   }
-  syncEditorsRegistry();
-  db.collection('info').doc('set').update({
-    login: true,
-  }).catch(err => console.warn("Failed to update global login status:", err));
+
+  if (canEditMode) {
+    remove();
+    const btnUpload = document.getElementById('btn_upload');
+    if (btnUpload) {
+      btnUpload.setAttribute('onclick', 'get_date()');
+    }
+    syncEditorsRegistry();
+    db.collection('info').doc('set').update({
+      login: true,
+    }).catch(err => console.warn("Failed to update global login status:", err));
+  }
+}
+
+async function syncPublicMemberDirectoryFromClient() {
+  if (!canEditMode) return;
+  try {
+    const snap = await db.collection('member').get();
+    const entries = [];
+    snap.forEach((mDoc) => {
+      const md = mDoc.data() || {};
+      const mName = typeof md.name === 'string' ? md.name.trim() : '';
+      if (!mName) return;
+      const guides = Array.isArray(md.guide)
+        ? md.guide.map(g => String(g || '').trim()).filter(Boolean)
+        : (typeof md.guide === 'string' && md.guide.trim() ? [md.guide.trim()] : []);
+      entries.push({
+        id: mDoc.id,
+        name: mName,
+        leader: typeof md.leader === 'string' ? md.leader.trim() : '',
+        part: typeof md.part === 'string' ? md.part.trim() : '',
+        guide: guides
+      });
+    });
+    entries.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
+    await db.collection('info').doc('member_directory').set({
+      members: entries,
+      count: entries.length,
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+  } catch (err) {
+    console.warn("同步 info/member_directory 略過:", err);
+  }
 }
 
 function get_lead(ele) {
@@ -466,9 +606,9 @@ function list(doc) {
     <td><span class="glow-badge" style="background: rgba(255,255,255,0.1);">${d.leader || ''}</span></td>
     <td>${d.note || ''}</td>
     <td><span class="glow-badge ${d.connect ? 'primary' : ''}">${connt}</span></td>
-    <td>
+    ${canEditMode ? `<td>
       <button type="button" class="btn btn-sm btn-outline-primary interactive" style="border-color: var(--primary-color); color: var(--primary-color);" onclick="set('${doc.id}')" data-bs-toggle="modal" data-bs-target="#setModal">修改</button>
-    </td>
+    </td>` : ''}
   `;
   tr.innerHTML = rowHtml;
   table.appendChild(tr);
@@ -494,11 +634,11 @@ function list(doc) {
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 110-5 2.5 2.5 0 010 5z"/></svg>
       </button>
     ` : '';
-    const editBtn = `
+    const editBtn = canEditMode ? `
       <button type="button" class="quick-icon-btn edit-btn" onclick="set('${doc.id}')" data-bs-toggle="modal" data-bs-target="#setModal" title="編輯成員資料">
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 000-1.41l-2.34-2.34a1 1 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
       </button>
-    `;
+    ` : '';
     const chevronBtn = `
       <button type="button" class="quick-icon-btn chevron-btn" onclick="toggleCard('${doc.id}')" title="展開/收合詳情">
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
@@ -599,6 +739,10 @@ function resetUploadBtn() {
 }
 
 function get_date() {
+  if (!canEditMode) {
+    alert('您的帳號目前為唯讀權限，無法進行新增或編輯。');
+    return;
+  }
   const joinInput = document.getElementById('join');
   const nameInput = document.getElementById('name');
   const date = joinInput ? joinInput.value.trim() : '';
@@ -643,6 +787,11 @@ function check_num(date) {
 }
 
 function add(join) {
+  if (!canEditMode) {
+    alert('您的帳號目前為唯讀權限，無法進行新增或編輯。');
+    resetUploadBtn();
+    return;
+  }
   const name = (document.getElementById('name').value || '').trim();
   let guide1 = (document.getElementById('guide1').value || '').trim();
   let guide2 = (document.getElementById('guide2').value || '').trim();
@@ -705,7 +854,9 @@ function add(join) {
         modalInstance.hide();
       }
 
-      // 重新整理名單
+      // 重新整理名單並同步無個資公開名冊
+      syncPublicMemberDirectoryFromClient();
+      db.collection('member').get().then(snap => { data = snap; });
       const currentLeader = document.getElementById('leader') ? document.getElementById('leader').value : '青年部';
       getDate(currentLeader || '青年部');
     })
@@ -717,6 +868,10 @@ function add(join) {
 }
 
 function set(o) {
+  if (!canEditMode) {
+    alert('您的帳號目前為唯讀權限，無法進行編輯或刪除。');
+    return;
+  }
   var name;
   db.collection('member')
     .doc(o)
@@ -741,6 +896,10 @@ function set(o) {
 }
 
 function set_up(o) {
+  if (!canEditMode) {
+    alert('您的帳號目前為唯讀權限，無法進行更新。');
+    return;
+  }
   const btnUp = document.getElementById('btn_up');
   if (btnUp) {
     btnUp.disabled = true;
@@ -795,6 +954,8 @@ function set_up(o) {
         const modalInstance = bootstrap.Modal.getInstance(setModalEl) || new bootstrap.Modal(setModalEl);
         modalInstance.hide();
       }
+      syncPublicMemberDirectoryFromClient();
+      db.collection('member').get().then(snap => { data = snap; });
       const currentLeader = document.getElementById('leader') ? document.getElementById('leader').value : '青年部';
       getDate(currentLeader || '青年部');
     })
@@ -809,6 +970,10 @@ function set_up(o) {
 }
 
 function del(n, o) {
+  if (!canEditMode) {
+    alert('您的帳號目前為唯讀權限，無法進行刪除。');
+    return;
+  }
   if (confirm('確定要刪除「' + n + '」的資料嗎？此動作無法復原！')) {
     const btnDel = document.getElementById('btn_del');
     if (btnDel) {
@@ -829,6 +994,8 @@ function del(n, o) {
           const modalInstance = bootstrap.Modal.getInstance(setModalEl) || new bootstrap.Modal(setModalEl);
           modalInstance.hide();
         }
+        syncPublicMemberDirectoryFromClient();
+        db.collection('member').get().then(snap => { data = snap; });
         const currentLeader = document.getElementById('leader') ? document.getElementById('leader').value : '青年部';
         getDate(currentLeader || '青年部');
       })
@@ -932,7 +1099,7 @@ function executeSearch(rawQuery) {
     const safeQuery = rawQuery.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const emptyRow = document.createElement('tr');
     emptyRow.innerHTML = `
-      <td colspan="13" class="text-center py-5 text-muted">
+      <td colspan="${canEditMode ? 13 : 12}" class="text-center py-5 text-muted">
         <div class="fs-5 fw-semibold mb-1">🔍 查無符合條件的成員</div>
         <div class="small">搜尋「${safeQuery}」沒有找到相符的姓名、組別、部別、電話、地址或備註</div>
       </td>

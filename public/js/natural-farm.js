@@ -25,8 +25,36 @@ let userBookings = JSON.parse(localStorage.getItem('shumei_user_bookings') || '[
 let userVouchers = JSON.parse(localStorage.getItem('shumei_user_vouchers') || '[]');
 let currentSelectedEvent = null;
 
+async function syncFarmAdminLinkVisibility(user) {
+  const adminBtn = document.getElementById('btn-farm-admin-link');
+  if (!adminBtn) return;
+
+  let isFarmStaff = sessionStorage.getItem('SHUMEI_FARM_STAFF_AUTH') === 'true';
+  if (!isFarmStaff && user) {
+    try {
+      const tokenRes = await user.getIdTokenResult();
+      if (tokenRes && tokenRes.claims && tokenRes.claims.farmStaff === true) {
+        isFarmStaff = true;
+      }
+    } catch (_) {}
+  }
+
+  if (isFarmStaff) {
+    adminBtn.classList.remove('d-none');
+    adminBtn.classList.add('d-flex');
+  } else {
+    adminBtn.classList.add('d-none');
+    adminBtn.classList.remove('d-flex');
+  }
+}
+
+auth.onAuthStateChanged((user) => {
+  syncFarmAdminLinkVisibility(user);
+});
+
 // Initialize on page load
 document.addEventListener('DOMContentLoaded', () => {
+  syncFarmAdminLinkVisibility(auth.currentUser);
   updateKarmaDisplay();
   updateMyBookingsBadge();
   renderVouchersList();
@@ -258,9 +286,18 @@ function openBookingModal(eventId) {
 }
 
 // Submit Booking Form & Generate QR Code + ICS
-function submitBooking(e) {
+async function submitBooking(e) {
   if (e && e.preventDefault) e.preventDefault();
   if (!currentSelectedEvent) return;
+
+  try {
+    if (!auth.currentUser) {
+      await auth.signInAnonymously();
+    }
+  } catch (authErr) {
+    console.warn("Anonymous auth for natural booking failed:", authErr);
+  }
+  const currentUid = auth.currentUser ? auth.currentUser.uid : null;
 
   const sessionId = document.getElementById('bookSessionSelect').value;
   const userName = document.getElementById('bookUserName').value.trim() || '預約貴賓';
@@ -309,6 +346,7 @@ function submitBooking(e) {
   // Sync to Firestore natural_bookings collection
   db.collection('natural_bookings').doc(token).set({
     ...newBooking,
+    uid: currentUid,
     qrCodeToken: token,
     checkedIn: false
   }).catch(err => console.log("Firestore booking sync (offline mode):", err));

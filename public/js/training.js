@@ -14,16 +14,57 @@ if (!firebase.apps.length) {
 const db = firebase.firestore();
 const auth = firebase.auth();
 
-// 幹部身分與權限守衛
+// 角色判定 (支援 sessionStorage 與 localStorage)
+function isLeaderUser() {
+  return sessionStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' ||
+         localStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' ||
+         localStorage.getItem('SHUMEI_USER_ROLE') === 'leader';
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getCachedMemberName() {
+  try {
+    const raw = localStorage.getItem('SHUMEI_MEMBER_IDENTITY');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.name) return String(parsed.name).trim();
+    }
+  } catch (e) {
+    // ignore JSON parse error
+  }
+  return (localStorage.getItem('SHUMEI_LAST_REPORTER_NAME') || '').trim();
+}
+
+let hasUserSwitchedTab = false;
+let hasLoadedLeaderAdminData = false;
+
+// 身分與權限分流 (幹部顯示排班大表與管理功能；一般信徒開放「個人任務查詢」)
 auth.onAuthStateChanged((user) => {
-  const isLeader = sessionStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' || 
-                   localStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' || 
-                   localStorage.getItem('SHUMEI_USER_ROLE') === 'leader';
-  if (!user || !isLeader) {
-    console.warn('[Training] 偵測到非幹部身分，無權存取研修排班與營運，導向信徒專區');
-    const role = localStorage.getItem('SHUMEI_USER_ROLE');
-    window.location.replace(role === 'member' ? '/member/index.html' : '/index.html');
+  const isLeader = isLeaderUser();
+  applyTrainingRoleUI(isLeader);
+
+  if (!user) {
+    if (!localStorage.getItem('SHUMEI_USER_ROLE')) {
+      localStorage.setItem('SHUMEI_USER_ROLE', 'member');
+    }
+    auth.signInAnonymously().catch(e => console.warn('Anonymous signin:', e));
     return;
+  }
+
+  // 完成 Firebase Auth 後同步最新雲端研修排班，避免初次讀取因尚未認證被擋下
+  syncTrainingFromFirestore();
+  if (isLeader && !hasLoadedLeaderAdminData) {
+    hasLoadedLeaderAdminData = true;
+    loadYouthMembersFromFirestore();
+    loadVisitationPlans();
   }
 });
 
@@ -57,25 +98,164 @@ let allYouthMembersCache = []; // 青年部資料庫緩存
 
 // DOM 載入後初始化
 document.addEventListener('DOMContentLoaded', () => {
+  const isLeader = isLeaderUser();
+  applyTrainingRoleUI(isLeader);
   loadConfig();
-  loadYouthMembersFromFirestore();
-  loadVisitationPlans();
+  if (isLeader && auth.currentUser && !hasLoadedLeaderAdminData) {
+    hasLoadedLeaderAdminData = true;
+    loadYouthMembersFromFirestore();
+    loadVisitationPlans();
+  }
 });
 
+// 依角色切換界面顯示
+function applyTrainingRoleUI(isLeader) {
+  const actionsEl = document.getElementById('training-cadre-actions');
+  const pillsEl = document.getElementById('training-tab-pills');
+  const shiftsSec = document.getElementById('tab-shifts');
+  const mySec = document.getElementById('tab-my-schedule');
+  const visitSec = document.getElementById('tab-visitation');
+
+  if (isLeader) {
+    if (actionsEl) {
+      actionsEl.classList.remove('d-none');
+      actionsEl.classList.add('d-flex');
+    }
+    if (pillsEl) pillsEl.classList.remove('d-none');
+    if (!hasUserSwitchedTab) {
+      switchTrainingTab('shifts', true);
+    }
+  } else {
+    if (actionsEl) {
+      actionsEl.classList.add('d-none');
+      actionsEl.classList.remove('d-flex');
+    }
+    if (pillsEl) pillsEl.classList.add('d-none');
+    if (shiftsSec) shiftsSec.classList.add('d-none');
+    if (visitSec) visitSec.classList.add('d-none');
+    if (mySec) mySec.classList.remove('d-none');
+  }
+
+  // 自動帶入已知的成員姓名，方便立即查看個人任務
+  const searchInput = document.getElementById('personal-search-name');
+  if (searchInput && !searchInput.value.trim()) {
+    const cachedName = getCachedMemberName();
+    if (cachedName) {
+      searchInput.value = cachedName;
+    }
+  }
+}
+
 // 切換頁籤
-function switchTrainingTab(tabId) {
+function switchTrainingTab(tabId, isInitial = false) {
+  if (!isLeaderUser()) {
+    tabId = 'my-schedule';
+  } else if (!isInitial) {
+    hasUserSwitchedTab = true;
+  }
+
   document.querySelectorAll('.tab-pill').forEach(el => el.classList.remove('active'));
   document.querySelectorAll('section[id^="tab-"]').forEach(sec => sec.classList.add('d-none'));
 
   if (tabId === 'shifts') {
-    document.querySelector('.tab-pill:nth-child(1)').classList.add('active');
-    document.getElementById('tab-shifts').classList.remove('d-none');
+    document.querySelector('#tab-pill-shifts, .tab-pill:nth-child(1)')?.classList.add('active');
+    document.getElementById('tab-shifts')?.classList.remove('d-none');
   } else if (tabId === 'my-schedule') {
-    document.querySelector('.tab-pill:nth-child(2)').classList.add('active');
-    document.getElementById('tab-my-schedule').classList.remove('d-none');
+    document.querySelector('#tab-pill-my-schedule, .tab-pill:nth-child(2)')?.classList.add('active');
+    document.getElementById('tab-my-schedule')?.classList.remove('d-none');
   } else if (tabId === 'visitation') {
-    document.querySelector('.tab-pill:nth-child(3)').classList.add('active');
-    document.getElementById('tab-visitation').classList.remove('d-none');
+    document.querySelector('#tab-pill-visitation, .tab-pill:nth-child(3)')?.classList.add('active');
+    document.getElementById('tab-visitation')?.classList.remove('d-none');
+  }
+}
+
+function renderTrainingHeaderInfo() {
+  const nameEl = document.getElementById('display-camp-name');
+  const daysEl = document.getElementById('display-camp-days');
+  const countEl = document.getElementById('display-member-count');
+  const teachersEl = document.getElementById('display-teachers');
+
+  if (nameEl) nameEl.innerText = trainingConfig.campName || '（尚未設定）';
+  if (daysEl) daysEl.innerText = `${trainingConfig.days || 3} 天`;
+  if (countEl) countEl.innerText = `${(trainingConfig.members || []).length} 人`;
+  if (teachersEl) teachersEl.innerText = trainingConfig.teachers || '未設定';
+  updatePersonalCampBanner();
+}
+
+function updatePersonalCampBanner() {
+  const banner = document.getElementById('personal-camp-banner');
+  if (!banner) return;
+
+  const hasSchedule = Array.isArray(currentSchedule) && currentSchedule.length > 0;
+  if (!hasSchedule) {
+    banner.innerHTML = `
+      <span><i class="fa-solid fa-circle-info me-1 text-warning"></i>目前尚未發布本次研修的執事排班表，請等待幹部公布後再查詢。</span>
+    `;
+    return;
+  }
+
+  const campName = escapeHtml(trainingConfig.campName || '青年研修會');
+  const days = parseInt(trainingConfig.days, 10) || currentSchedule.length;
+  const teachers = trainingConfig.teachers ? `<span class="text-muted">指導：${escapeHtml(trainingConfig.teachers)}</span>` : '';
+  banner.innerHTML = `
+    <span><i class="fa-solid fa-calendar-check me-1 text-info"></i>目前期別：<strong class="text-white">${campName}</strong> <span class="badge bg-secondary ms-1">${days} 天</span></span>
+    ${teachers}
+  `;
+}
+
+// 同步研修設定與排班至 Firestore (供一般信徒跨裝置查詢個人任務，不含聯絡電話/地址個資)
+async function saveTrainingToFirestore() {
+  if (!isLeaderUser()) return;
+  try {
+    await db.collection('info').doc('training_current').set({
+      config: {
+        campName: trainingConfig.campName || '',
+        days: parseInt(trainingConfig.days, 10) || 3,
+        groupCount: parseInt(trainingConfig.groupCount, 10) || 4,
+        teachers: trainingConfig.teachers || '',
+        members: Array.isArray(trainingConfig.members) ? trainingConfig.members : []
+      },
+      schedule: Array.isArray(currentSchedule) ? currentSchedule : [],
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+  } catch (err) {
+    console.warn('[Training] Firestore 同步寫入略過或失敗:', err);
+  }
+}
+
+async function syncTrainingFromFirestore() {
+  try {
+    const doc = await db.collection('info').doc('training_current').get();
+    if (doc.exists) {
+      const data = doc.data() || {};
+      if (data.config && typeof data.config === 'object') {
+        trainingConfig = {
+          campName: data.config.campName || '',
+          days: parseInt(data.config.days, 10) || 3,
+          groupCount: parseInt(data.config.groupCount, 10) || 4,
+          teachers: data.config.teachers || '',
+          members: Array.isArray(data.config.members) ? data.config.members : []
+        };
+        localStorage.setItem('SHUMEI_TRAINING_CONFIG', JSON.stringify(trainingConfig));
+      }
+      if (Array.isArray(data.schedule)) {
+        currentSchedule = data.schedule;
+        localStorage.setItem('SHUMEI_TRAINING_SCHEDULE', JSON.stringify(currentSchedule));
+      }
+      renderTrainingHeaderInfo();
+      if (isLeaderUser()) {
+        renderShiftMatrix('all');
+      }
+      const searchInput = document.getElementById('personal-search-name');
+      if (searchInput && searchInput.value.trim()) {
+        searchPersonalTasks(true);
+      }
+    } else {
+      updatePersonalCampBanner();
+    }
+  } catch (err) {
+    console.warn('[Training] Firestore 讀取排班失敗，改採本機快取:', err);
+    updatePersonalCampBanner();
   }
 }
 
@@ -90,26 +270,35 @@ function loadConfig() {
     }
   }
 
-  // 更新介面文字
-  document.getElementById('display-camp-name').innerText = trainingConfig.campName || '（尚未設定）';
-  document.getElementById('display-camp-days').innerText = `${trainingConfig.days} 天`;
-  document.getElementById('display-member-count').innerText = `${trainingConfig.members.length} 人`;
-  document.getElementById('display-teachers').innerText = trainingConfig.teachers || '未設定';
-
   // 嘗試讀取已儲存的排班
   const savedSchedule = localStorage.getItem('SHUMEI_TRAINING_SCHEDULE');
-  if (trainingConfig.members.length === 0) {
-    // 尚未設定學員，顯示引導空狀態
-    renderShiftMatrix('all');
+  if (!trainingConfig.members || trainingConfig.members.length === 0) {
+    currentSchedule = [];
   } else if (savedSchedule) {
     try {
       currentSchedule = JSON.parse(savedSchedule);
-      renderShiftMatrix('all');
     } catch (e) {
-      autoGenerateSchedule();
+      currentSchedule = [];
     }
-  } else {
-    autoGenerateSchedule();
+  }
+
+  renderTrainingHeaderInfo();
+  if (isLeaderUser()) {
+    if (trainingConfig.members && trainingConfig.members.length > 0 && currentSchedule.length === 0) {
+      autoGenerateSchedule(false);
+    } else {
+      renderShiftMatrix('all');
+    }
+  }
+
+  const searchInput = document.getElementById('personal-search-name');
+  if (searchInput && searchInput.value.trim() && currentSchedule.length > 0) {
+    searchPersonalTasks(true);
+  }
+
+  // 背景向 Firestore 拉取最新公布之研修排班
+  if (auth.currentUser) {
+    syncTrainingFromFirestore();
   }
 }
 
@@ -133,11 +322,13 @@ function loadYouthMembersFromFirestore() {
 }
 
 // 全自動公平輪替演算法 (Round-Robin Shift Allocation)
-function autoGenerateSchedule() {
+function autoGenerateSchedule(syncRemote = true) {
+  if (!isLeaderUser()) return;
   const members = [...trainingConfig.members];
   const totalMembers = members.length;
   if (totalMembers === 0) {
     currentSchedule = [];
+    renderTrainingHeaderInfo();
     renderShiftMatrix('all');
     return;
   }
@@ -198,7 +389,11 @@ function autoGenerateSchedule() {
 
   currentSchedule = schedule;
   localStorage.setItem('SHUMEI_TRAINING_SCHEDULE', JSON.stringify(currentSchedule));
+  renderTrainingHeaderInfo();
   renderShiftMatrix('all');
+  if (syncRemote) {
+    saveTrainingToFirestore();
+  }
 }
 
 // 渲染輪調大表
@@ -271,18 +466,34 @@ function renderShiftMatrix(filterDay = 'all') {
   }
 }
 
-// 個人任務卡查詢
-function searchPersonalTasks() {
+// 個人任務卡查詢 (支援精準與 >= 2 字元之部分姓名匹配)
+function searchPersonalTasks(silent = false) {
   const name = document.getElementById('personal-search-name').value.trim();
   const container = document.getElementById('personal-results');
   if (!name) {
-    alert("請輸入姓名進行查詢！");
+    if (!silent) alert("請輸入姓名進行查詢！");
     return;
   }
 
-  const results = [];
+  if (!silent) {
+    localStorage.setItem('SHUMEI_LAST_REPORTER_NAME', name);
+  }
+
+  if (!Array.isArray(currentSchedule) || currentSchedule.length === 0) {
+    container.innerHTML = `
+      <div class="col-12 text-center text-muted py-5">
+        <i class="fa-solid fa-calendar-xmark fa-2x mb-2 opacity-50"></i>
+        <p class="mb-0">目前尚未發布本次研修的執事排班表，請等待幹部公布後再查詢。</p>
+      </div>
+    `;
+    return;
+  }
+
+  // 1. 先嘗試精準比對
+  let matchedName = name;
+  let results = [];
   currentSchedule.forEach(dayPlan => {
-    const myDuties = dayPlan.duties.filter(d => d.members.includes(name));
+    const myDuties = (dayPlan.duties || []).filter(d => Array.isArray(d.members) && d.members.includes(name));
     if (myDuties.length > 0) {
       results.push({
         day: dayPlan.day,
@@ -292,11 +503,39 @@ function searchPersonalTasks() {
     }
   });
 
+  // 2. 若查無精準比對且長度 >= 2，嘗試部分姓名模糊匹配 (如輸入「松恩」對應「蔡松恩」)
+  if (results.length === 0 && name.length >= 2) {
+    const fuzzyNames = new Set();
+    currentSchedule.forEach(dayPlan => {
+      (dayPlan.duties || []).forEach(d => {
+        (d.members || []).forEach(m => {
+          if (m && (m.includes(name) || name.includes(m))) {
+            fuzzyNames.add(m);
+          }
+        });
+      });
+    });
+
+    if (fuzzyNames.size > 0) {
+      matchedName = Array.from(fuzzyNames)[0];
+      currentSchedule.forEach(dayPlan => {
+        const myDuties = (dayPlan.duties || []).filter(d => Array.isArray(d.members) && d.members.includes(matchedName));
+        if (myDuties.length > 0) {
+          results.push({
+            day: dayPlan.day,
+            dayLabel: dayPlan.dayLabel,
+            duties: myDuties
+          });
+        }
+      });
+    }
+  }
+
   if (results.length === 0) {
     container.innerHTML = `
       <div class="col-12 text-center text-warning py-5">
         <i class="fa-solid fa-triangle-exclamation fa-2x mb-2"></i>
-        <p>找不到 <strong>${name}</strong> 的排班任務。請確認姓名是否包含在學員名冊中！</p>
+        <p>找不到 <strong>${escapeHtml(name)}</strong> 的排班任務。請確認姓名是否包含在本次研修學員名冊中！</p>
       </div>
     `;
     return;
@@ -304,7 +543,7 @@ function searchPersonalTasks() {
 
   container.innerHTML = `
     <div class="col-12 mb-2">
-      <h6 class="text-info"><i class="fa-solid fa-user-check me-2"></i>${name} 的個人研修任務清單 (共 ${results.length} 天執事安排)：</h6>
+      <h6 class="text-info"><i class="fa-solid fa-user-check me-2"></i>${escapeHtml(matchedName)} 的個人研修任務清單 (共 ${results.length} 天執事安排)：</h6>
     </div>
   `;
 
@@ -313,16 +552,16 @@ function searchPersonalTasks() {
       const isClean = d.dutyType === 'clean';
       const color = isClean ? '#00F3FF' : '#ffa100';
       const icon = isClean ? 'fa-broom' : 'fa-utensils';
-      const partners = d.members.filter(m => m !== name).join(', ') || '無其他同伴';
+      const partners = (d.members || []).filter(m => m !== matchedName).map(escapeHtml).join(', ') || '無其他同伴';
       return `
         <div class="p-3 mb-2 rounded-3 bg-dark border border-secondary">
           <div class="d-flex justify-content-between align-items-center mb-1">
             <span class="badge" style="background: rgba(255,255,255,0.1); color: ${color}; border: 1px solid ${color};">
               <i class="fa-solid ${icon} me-1"></i> ${isClean ? '早晨打掃' : '炊事料理'}
             </span>
-            <span class="text-white font-weight-bold">${d.dutyTitle}</span>
+            <span class="text-white font-weight-bold">${escapeHtml(d.dutyTitle)}</span>
           </div>
-          <p class="small text-muted mb-2">${d.dutyDesc}</p>
+          <p class="small text-muted mb-2">${escapeHtml(d.dutyDesc)}</p>
           <div class="small text-light">
             <span class="text-muted"><i class="fa-solid fa-users me-1"></i>同組夥伴：</span>${partners}
           </div>
@@ -334,7 +573,7 @@ function searchPersonalTasks() {
       <div class="col-12 col-md-6">
         <div class="glass-card personal-card p-3 h-100">
           <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-secondary border-opacity-50">
-            <h5 class="text-white mb-0 font-weight-bold">${res.dayLabel}</h5>
+            <h5 class="text-white mb-0 font-weight-bold">${escapeHtml(res.dayLabel)}</h5>
             <span class="badge bg-warning text-dark">排定 ${res.duties.length} 項執事</span>
           </div>
           ${dutyCards}
@@ -346,6 +585,7 @@ function searchPersonalTasks() {
 
 // 匯出 Excel 排班大表
 function exportTrainingExcel() {
+  if (!isLeaderUser()) return;
   if (typeof ExcelJS === 'undefined') {
     alert("Excel 工具載入中，請稍候重試");
     return;
@@ -389,16 +629,18 @@ function exportTrainingExcel() {
 // ======================= 研修設定與名單管理 =======================
 
 function openConfigModal() {
+  if (!isLeaderUser()) return;
   document.getElementById('cfg-camp-name').value = trainingConfig.campName;
   document.getElementById('cfg-camp-days').value = trainingConfig.days;
   document.getElementById('cfg-groups').value = trainingConfig.groupCount || 4;
   document.getElementById('cfg-teachers').value = trainingConfig.teachers || '';
-  document.getElementById('cfg-members').value = trainingConfig.members.join('\n');
+  document.getElementById('cfg-members').value = (trainingConfig.members || []).join('\n');
   
   new bootstrap.Modal(document.getElementById('configModal')).show();
 }
 
 function saveTrainingConfig() {
+  if (!isLeaderUser()) return;
   const name = document.getElementById('cfg-camp-name').value.trim() || '2026 青年特別研修會';
   const days = parseInt(document.getElementById('cfg-camp-days').value) || 3;
   const groups = parseInt(document.getElementById('cfg-groups').value) || 4;
@@ -424,14 +666,15 @@ function saveTrainingConfig() {
   };
 
   localStorage.setItem('SHUMEI_TRAINING_CONFIG', JSON.stringify(trainingConfig));
-  bootstrap.Modal.getInstance(document.getElementById('configModal')).hide();
+  bootstrap.Modal.getInstance(document.getElementById('configModal'))?.hide();
   
-  // 更新介面並自動重新計算輪替
-  loadConfig();
-  alert(`✅ 研修設定已成功儲存！共收錄 ${memberList.length} 位學員，已自動更新輪調排班。`);
+  // 立即重新計算輪調並同步至 Firestore 雲端資料庫
+  autoGenerateSchedule(true);
+  alert(`✅ 研修設定已成功儲存並發布！共收錄 ${memberList.length} 位學員，已自動更新輪調排班。`);
 }
 
 function importFromYouthMembers() {
+  if (!isLeaderUser()) return;
   if (allYouthMembersCache.length === 0) {
     alert("青年名冊載入中，請稍候重試！");
     return;
@@ -541,6 +784,7 @@ function renderVisitationList() {
 }
 
 function openAddVisitModal() {
+  if (!isLeaderUser()) return;
   document.getElementById('visit-name').value = '';
   document.getElementById('visit-phone').value = '';
   document.getElementById('visit-address').value = '';
@@ -554,6 +798,7 @@ function openAddVisitModal() {
 }
 
 function saveVisitationPlan() {
+  if (!isLeaderUser()) return;
   const name = document.getElementById('visit-name').value.trim();
   if (!name) {
     alert("請輸入拜訪對象姓名！");
@@ -576,12 +821,13 @@ function saveVisitationPlan() {
 
   visitationList.push(newPlan);
   localStorage.setItem('SHUMEI_VISITATION_PLANS', JSON.stringify(visitationList));
-  bootstrap.Modal.getInstance(document.getElementById('visitModal')).hide();
+  bootstrap.Modal.getInstance(document.getElementById('visitModal'))?.hide();
   renderVisitationList();
   alert(`✅ 拜訪排程「${name}」已新增！`);
 }
 
 function toggleVisitStatus(index) {
+  if (!isLeaderUser()) return;
   const item = visitationList[index];
   if (!item) return;
 
@@ -601,6 +847,7 @@ function toggleVisitStatus(index) {
 }
 
 function deleteVisitPlan(index) {
+  if (!isLeaderUser()) return;
   if (confirm("確定要刪除這筆拜訪排程嗎？")) {
     visitationList.splice(index, 1);
     localStorage.setItem('SHUMEI_VISITATION_PLANS', JSON.stringify(visitationList));
@@ -610,6 +857,7 @@ function deleteVisitPlan(index) {
 
 // 選擇名冊成員彈窗
 function openMemberPickerForVisit() {
+  if (!isLeaderUser()) return;
   const listEl = document.getElementById('picker-list');
   listEl.innerHTML = '';
 
@@ -634,7 +882,7 @@ function openMemberPickerForVisit() {
       document.getElementById('visit-name').value = m.name;
       document.getElementById('visit-phone').value = m.phone;
       document.getElementById('visit-address').value = m.address;
-      bootstrap.Modal.getInstance(document.getElementById('memberPickerModal')).hide();
+      bootstrap.Modal.getInstance(document.getElementById('memberPickerModal'))?.hide();
     };
     listEl.appendChild(item);
   });

@@ -14,7 +14,6 @@
   <meta name="apple-mobile-web-app-title" content="秀明青年">
   <link rel="icon" href="/logo.png" type="image/png">
   <script src="/js/pwa.js" defer></script>
-  <script src="/js/unified-nav.js" defer></script>
 
   <!-- Google Fonts & Bootstrap 5 & FontAwesome -->
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet">
@@ -39,7 +38,6 @@
       color: var(--text-main);
       overflow-x: hidden;
       user-select: none;
-      padding-bottom: 75px;
     }
 
     /* 頂部 Header */
@@ -317,66 +315,6 @@
       color: #ffa100;
       font-size: 28px;
     }
-
-    /* 全局置底導覽列 (確保常駐置底) */
-    .bottom-nav {
-      position: fixed !important;
-      bottom: 0 !important;
-      top: auto !important;
-      left: 0 !important;
-      width: 100% !important;
-      display: flex !important;
-      justify-content: space-around !important;
-      align-items: center !important;
-      background: rgba(10, 15, 30, 0.95) !important;
-      backdrop-filter: blur(20px) !important;
-      -webkit-backdrop-filter: blur(20px) !important;
-      border-top: 1px solid rgba(255, 255, 255, 0.1) !important;
-      z-index: 1000 !important;
-      box-shadow: 0 -4px 30px rgba(0, 0, 0, 0.5) !important;
-      padding: 6px 0 !important;
-      overflow-x: auto !important;
-    }
-    .bottom-nav-item {
-      display: flex !important;
-      flex-direction: column !important;
-      align-items: center !important;
-      color: #94a3b8 !important;
-      text-decoration: none !important;
-      font-size: 11px !important;
-      font-weight: 500 !important;
-      min-width: 48px !important;
-      padding: 2px 4px !important;
-      background: none !important;
-      border: none !important;
-      transition: all 0.2s ease !important;
-    }
-    .bottom-nav-item:hover, .bottom-nav-item.active {
-      color: #00F3FF !important;
-      font-weight: 600 !important;
-      filter: drop-shadow(0 0 5px rgba(0, 243, 255, 0.6)) !important;
-    }
-    .bottom-nav-item svg {
-      width: 20px !important;
-      height: 20px !important;
-      margin-bottom: 2px !important;
-      fill: currentColor !important;
-    }
-    .front-header-nav a, .front-header-nav button {
-      color: #94a3b8;
-      text-decoration: none;
-      font-size: 12px;
-      font-weight: 500;
-      padding: 4px 8px;
-      border-radius: 6px;
-      transition: all 0.15s ease;
-      background: none;
-      border: none;
-    }
-    .front-header-nav a:hover, .front-header-nav button:hover, .front-header-nav a.active {
-      color: #00F3FF;
-      background: rgba(0, 243, 255, 0.1);
-    }
   </style>
 </head>
 <body>
@@ -430,20 +368,6 @@
             第一步：選擇您所屬的小組
           </p>
         </div>
-      </div>
-
-      <!-- Desktop Center Navigation -->
-      <div class="front-header-nav d-none d-lg-flex align-items-center gap-1">
-        <a href="/youth/admin.html">青年名單</a>
-        <a href="/scheduling/">值班排程</a>
-        <a href="/scheduling/front.html" class="active">現場櫃檯</a>
-        <a href="/youth/group.html">分組</a>
-        <a href="/youth/seminar.html">座談會</a>
-        <a href="/activities/training.html">研修排班</a>
-        <a href="/activities/jyorei.html">靈線淨靈</a>
-        <a href="/activities/events.html">活動發布</a>
-        <a href="/farm/natural-farm.html" style="color: #52b788;">🌾 農法</a>
-        <button onclick="handleSignOut()">登出</button>
       </div>
 
       <!-- Right Action Tools -->

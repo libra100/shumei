@@ -12,28 +12,47 @@
       console.warn("Firestore offline persistence failed: ", err.code);
     });
 
+    const CHANGE_STAFF_AUTH_ENDPOINT = 'https://asia-east1-shumei-2025.cloudfunctions.net/verifyFarmStaffPassword';
+
     // State management
     let participants = [];
     let seedBags = JSON.parse(localStorage.getItem('EXCHANGE_SEED_BAGS')) || [];
     let currentParticipant = null;
     let html5QrCode = null;
+    let unsubscribeParticipants = null;
 
-    // Auth State & Link Banner
-    auth.onAuthStateChanged(user => {
-    const linkBanner = document.getElementById('link-google-banner');
-    if (user) {
-      if (user.isAnonymous && linkBanner) {
-        linkBanner.classList.remove('d-none');
-      } else if (linkBanner) {
-        linkBanner.classList.add('d-none');
-      }
-      
-      // Auto-route returning users to selection if they already submitted registration
-      // Make sure we only do this if admin UI is not active
-      if (localStorage.getItem('EXCHANGE_ADMIN') !== 'true') {
-        const p = participants.find(p => p.id === user.uid);
+    async function isChangeStaffAuthenticated(user) {
+      const targetUser = user || auth.currentUser;
+      if (!targetUser) return false;
+      try {
+        const tokenRes = await targetUser.getIdTokenResult();
+        if (tokenRes && tokenRes.claims && tokenRes.claims.farmStaff === true) {
+          return true;
+        }
+      } catch (_) {}
+      return sessionStorage.getItem('SHUMEI_FARM_STAFF_AUTH') === 'true' && !targetUser.isAnonymous;
+    }
+
+    function handleParticipantsSnapshotList(list, isStaff) {
+      participants = list;
+      renderPendingRegistrationList();
+      renderPackagingList();
+      renderExitParticipants();
+
+      // Auto-update current participant session if modified externally
+      if (currentParticipant) {
+        const updated = participants.find(p => p.id === currentParticipant.id);
+        if (updated) {
+          currentParticipant = updated;
+          updateSessionQuotaText();
+          renderCartList();
+        }
+      } else if (auth.currentUser && !isStaff) {
+        const p = participants.find(p => p.id === auth.currentUser.uid);
         if (p) {
-          switchTab('select');
+          if (!document.getElementById('panel-pub-entrance').classList.contains('d-none')) {
+            switchTab('select');
+          }
           if (p.status === 'active' || p.status === 'completed') {
             loadActiveSession(p.id);
           } else if (p.status === 'pending') {
@@ -42,10 +61,72 @@
           }
         }
       }
-    } else {
-      if (linkBanner) linkBanner.classList.add('d-none');
     }
-  });
+
+    function attachParticipantsListener(isStaff, user) {
+      if (typeof unsubscribeParticipants === 'function') {
+        unsubscribeParticipants();
+        unsubscribeParticipants = null;
+      }
+
+      if (isStaff) {
+        unsubscribeParticipants = db.collection('exchange_participants').onSnapshot(
+          snapshot => {
+            const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            handleParticipantsSnapshotList(list, true);
+          },
+          err => console.warn('Staff exchange_participants listener error:', err)
+        );
+      } else if (user && user.uid) {
+        unsubscribeParticipants = db.collection('exchange_participants').doc(user.uid).onSnapshot(
+          snap => {
+            const list = snap.exists ? [{ id: snap.id, ...snap.data() }] : [];
+            handleParticipantsSnapshotList(list, false);
+          },
+          err => console.warn('Self exchange_participants listener error:', err)
+        );
+      } else {
+        handleParticipantsSnapshotList([], false);
+      }
+    }
+
+    // Auth State & Link Banner
+    auth.onAuthStateChanged(async user => {
+      const linkBanner = document.getElementById('link-google-banner');
+      const isStaff = await isChangeStaffAuthenticated(user);
+      if (isStaff) {
+        sessionStorage.setItem('SHUMEI_FARM_STAFF_AUTH', 'true');
+        localStorage.setItem('EXCHANGE_ADMIN', 'true');
+      } else {
+        localStorage.removeItem('EXCHANGE_ADMIN');
+      }
+      applyAdminState(isStaff);
+      attachParticipantsListener(isStaff, user);
+
+      if (user) {
+        if (user.isAnonymous && linkBanner) {
+          linkBanner.classList.remove('d-none');
+        } else if (linkBanner) {
+          linkBanner.classList.add('d-none');
+        }
+
+        // Auto-route returning users to selection if they already submitted registration
+        if (!isStaff) {
+          const p = participants.find(p => p.id === user.uid);
+          if (p) {
+            switchTab('select');
+            if (p.status === 'active' || p.status === 'completed') {
+              loadActiveSession(p.id);
+            } else if (p.status === 'pending') {
+              document.getElementById('select-login-actions').classList.add('d-none');
+              document.getElementById('select-pending-msg').classList.remove('d-none');
+            }
+          }
+        }
+      } else {
+        if (linkBanner) linkBanner.classList.add('d-none');
+      }
+    });
 
     function linkGoogleAccount(btn) {
       const user = auth.currentUser;
@@ -67,42 +148,12 @@
       });
     }
 
-    document.addEventListener('DOMContentLoaded', () => {
-      applyAdminState();
+    document.addEventListener('DOMContentLoaded', async () => {
+      const isStaff = await isChangeStaffAuthenticated(auth.currentUser);
+      applyAdminState(isStaff);
       updateSessionQuotaText();
       renderCartList();
-      
-      // Realtime Firestore Listener
-      db.collection('exchange_participants').onSnapshot(snapshot => {
-        participants = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        renderPendingRegistrationList();
-        renderPackagingList();
-        renderExitParticipants();
-        
-        // Auto-update current participant session if modified externally
-      if (currentParticipant) {
-        const updated = participants.find(p => p.id === currentParticipant.id);
-        if (updated) {
-          currentParticipant = updated;
-          updateSessionQuotaText();
-          renderCartList();
-        }
-      } else if (auth.currentUser && localStorage.getItem('EXCHANGE_ADMIN') !== 'true') {
-        // Auto-route if the snapshot loads after auth state changed
-        const p = participants.find(p => p.id === auth.currentUser.uid);
-        if (p) {
-          if (!document.getElementById('panel-pub-entrance').classList.contains('d-none')) {
-            switchTab('select');
-          }
-          if (p.status === 'active' || p.status === 'completed') {
-            loadActiveSession(p.id);
-          } else if (p.status === 'pending') {
-            document.getElementById('select-login-actions').classList.add('d-none');
-            document.getElementById('select-pending-msg').classList.remove('d-none');
-          }
-        }
-      }
-    });
+      attachParticipantsListener(isStaff, auth.currentUser);
     });
 
     // Tab switcher
@@ -448,37 +499,101 @@
 
     // --- Admin Authentication Logic ---
     function promptLogin() {
-      const pwd = prompt("請輸入工作人員密碼 (預設: 1234)");
-      if (pwd === "1234") {
+      const modal = document.getElementById('changeStaffModal');
+      const errEl = document.getElementById('changeStaffError');
+      const inputEl = document.getElementById('changeStaffPasswordInput');
+      if (errEl) {
+        errEl.classList.add('d-none');
+        errEl.innerText = '';
+      }
+      if (inputEl) inputEl.value = '';
+      if (modal) modal.classList.remove('d-none');
+    }
+
+    function closeChangeStaffModal() {
+      const modal = document.getElementById('changeStaffModal');
+      if (modal) modal.classList.add('d-none');
+    }
+
+    async function submitChangeStaffLogin(event) {
+      if (event && event.preventDefault) event.preventDefault();
+      const inputEl = document.getElementById('changeStaffPasswordInput');
+      const errEl = document.getElementById('changeStaffError');
+      const btnEl = document.getElementById('btnChangeStaffSubmit');
+      const password = (inputEl ? inputEl.value : '').trim();
+      if (!password) return;
+
+      if (errEl) {
+        errEl.classList.add('d-none');
+        errEl.innerText = '';
+      }
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.innerText = '驗證中...';
+      }
+
+      try {
+        const resp = await fetch(CHANGE_STAFF_AUTH_ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.ok || !data.customToken) {
+          throw new Error(data.error || '工作人員密碼錯誤或驗證服務暫時無法使用');
+        }
+
+        sessionStorage.setItem('SHUMEI_FARM_STAFF_AUTH', 'true');
         localStorage.setItem('EXCHANGE_ADMIN', 'true');
-        applyAdminState();
-        alert("登入成功！切換至後台模式。");
-      } else if (pwd !== null) {
-        alert("密碼錯誤！");
+        await auth.signInWithCustomToken(data.customToken);
+        if (inputEl) inputEl.value = '';
+        closeChangeStaffModal();
+        applyAdminState(true);
+        attachParticipantsListener(true, auth.currentUser);
+      } catch (err) {
+        if (errEl) {
+          errEl.innerText = err.message || '驗證失敗，請重新確認密碼';
+          errEl.classList.remove('d-none');
+        }
+      } finally {
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.innerText = '驗證並切換至後台模式';
+        }
       }
     }
 
-    function logout() {
+    async function logout() {
+      sessionStorage.removeItem('SHUMEI_FARM_STAFF_AUTH');
       localStorage.removeItem('EXCHANGE_ADMIN');
-      applyAdminState();
+      if (typeof unsubscribeParticipants === 'function') {
+        unsubscribeParticipants();
+        unsubscribeParticipants = null;
+      }
+      try {
+        await auth.signOut();
+      } catch (_) {}
+      applyAdminState(false);
       alert("已登出，返回民眾介面。");
     }
 
-    function applyAdminState() {
-      const isAdmin = localStorage.getItem('EXCHANGE_ADMIN') === 'true';
+    function applyAdminState(forcedState) {
+      const isAdmin = typeof forcedState === 'boolean'
+        ? forcedState
+        : (sessionStorage.getItem('SHUMEI_FARM_STAFF_AUTH') === 'true' && localStorage.getItem('EXCHANGE_ADMIN') === 'true');
       if (isAdmin) {
         document.getElementById('btn-login').classList.add('d-none');
         document.getElementById('admin-badge').classList.remove('d-none');
         document.getElementById('admin-nav').classList.remove('d-none');
         document.querySelectorAll('.admin-only').forEach(el => el.classList.remove('d-none'));
-        
+
         switchTab('staff-approval');
       } else {
         document.getElementById('btn-login').classList.remove('d-none');
         document.getElementById('admin-badge').classList.add('d-none');
         document.getElementById('admin-nav').classList.add('d-none');
         document.querySelectorAll('.admin-only').forEach(el => el.classList.add('d-none'));
-        
+
         switchTab('pub-entrance');
       }
     }

@@ -70,6 +70,7 @@
       <h1 class="app-title">
         <img onclick="this.classList.toggle('zoomed')" class="logo-zoomable" src="/logo.png" alt="Logo">
         <span>秀明青年</span>
+        <span id="admin-mode-badge" class="badge rounded-pill ms-2 d-none" style="font-size: 11px;"></span>
       </h1>
       <!-- Desktop navigation -->
       <div class="app-header-nav desktop-only">
@@ -89,7 +90,7 @@
           <span class="mobile-only">幹部</span>
         </a>
         <button class="btn btn-secondary-custom interactive" onclick="excel()" style="padding: 8px 12px; font-size: 14px;">匯出 Excel</button>
-        <button class="btn btn-primary-custom interactive" data-bs-toggle="modal" data-bs-target="#addMemberModal" style="padding: 8px 14px; font-size: 14px; white-space: nowrap;">
+        <button id="btn-header-add-member" class="btn btn-primary-custom interactive d-none" data-bs-toggle="modal" data-bs-target="#addMemberModal" style="padding: 8px 14px; font-size: 14px; white-space: nowrap;">
           <span class="desktop-only">新增成員</span>
           <span class="mobile-only">＋新增</span>
         </button>
@@ -107,7 +108,7 @@
     </div>
 
     <!-- Floating Action Button for mobile adding -->
-    <button class="btn-add-float mobile-only interactive" data-bs-toggle="modal" data-bs-target="#addMemberModal" aria-label="新增成員" title="新增成員">
+    <button id="btn-fab-add-member" class="btn-add-float mobile-only interactive d-none" data-bs-toggle="modal" data-bs-target="#addMemberModal" aria-label="新增成員" title="新增成員">
       <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
     </button>
 
@@ -151,7 +152,7 @@
               <th scope="col">組長</th>
               <th scope="col" style="min-width: 120px;">備註</th>
               <th scope="col">接觸</th>
-              <th scope="col">編輯</th>
+              <th id="th-col-edit" scope="col" class="d-none">編輯</th>
             </tr>
           </thead>
           <tbody id="body"></tbody>

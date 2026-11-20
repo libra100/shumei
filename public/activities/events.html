@@ -162,7 +162,6 @@
     <div class="events-header-nav d-none d-lg-flex align-items-center gap-1">
       <a href="/youth/admin.html">青年名單</a>
       <a href="/scheduling/">值班排程</a>
-      <a href="/scheduling/front.html">現場櫃檯</a>
       <a href="/youth/group.html">分組</a>
       <a href="/youth/seminar.html">座談會</a>
       <a href="/activities/training.html">研修排班</a>
@@ -172,11 +171,14 @@
       <button onclick="handleSignOut()">登出</button>
     </div>
 
-    <div class="d-flex gap-2">
+    <div id="events-cadre-actions" class="d-none gap-2">
+      <a href="/scheduling/index.html" target="_blank" rel="noopener" class="btn btn-sm btn-outline-warning rounded-pill px-2 py-1 interactive" style="font-size: 11px;">
+        <i class="fa-solid fa-calendar-days me-1"></i>排程台
+      </a>
       <button class="btn btn-sm btn-outline-info rounded-pill px-2 py-1 interactive" onclick="openScannerModal()" style="font-size: 11px;">
         <i class="fa-solid fa-qrcode me-1"></i>簽到
       </button>
-      <button class="btn btn-sm btn-primary-custom py-1 px-2 interactive" onclick="openPublishModal()" style="font-size: 11px;">
+      <button id="btn-publish-event" class="btn btn-sm btn-primary-custom py-1 px-2 interactive" onclick="openPublishModal()" style="font-size: 11px;">
         <i class="fa-solid fa-bullhorn me-1"></i>發布
       </button>
     </div>
@@ -310,10 +312,6 @@
               <input type="text" id="pub-fee" class="form-control bg-dark text-white border-secondary" value="免費參加 (隨喜供奉)">
             </div>
             <div class="col-12">
-              <label class="form-label text-light small">幹部授權密碼 (預設: 1234)</label>
-              <input type="password" id="pub-auth-pwd" class="form-control bg-dark text-white border-secondary" placeholder="輸入幹部密碼">
-            </div>
-            <div class="col-12">
               <label class="form-label text-light small">活動詳細內容與議程說明</label>
               <textarea id="pub-desc" class="form-control bg-dark text-white border-secondary" rows="3" placeholder="請填寫活動內容、注意事項、攜帶物品..."></textarea>
             </div>
@@ -346,6 +344,29 @@
           <button type="button" class="btn btn-secondary-custom w-100 interactive" data-bs-dismiss="modal" onclick="stopScanner()">
             關閉掃描器
           </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: 幹部檢視活動報名名單與手動簽到 -->
+  <div class="modal fade" id="eventRosterModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+      <div class="modal-content glass-card noise-overlay border-0 p-4">
+        <div class="modal-header border-0 pb-2 d-flex justify-content-between align-items-center">
+          <div>
+            <h5 class="modal-title text-white font-weight-bold mb-0" id="roster-modal-title">活動報名名單</h5>
+            <span class="badge bg-info text-dark mt-1" id="roster-summary-badge">載入中...</span>
+          </div>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body pt-2" style="max-height: 65vh; overflow-y: auto;">
+          <div id="event-roster-body" class="d-flex flex-column gap-2">
+            <div class="text-center py-4 text-muted small">正在載入名單...</div>
+          </div>
+        </div>
+        <div class="modal-footer border-0 pt-2">
+          <button type="button" class="btn btn-secondary-custom w-100 interactive" data-bs-dismiss="modal">關閉視窗</button>
         </div>
       </div>
     </div>

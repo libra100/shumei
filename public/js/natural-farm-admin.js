@@ -15,6 +15,8 @@ if (!firebase.apps.length) {
 const db = firebase.firestore();
 const auth = firebase.auth();
 
+const FARM_STAFF_AUTH_ENDPOINT = 'https://asia-east1-shumei-2025.cloudfunctions.net/verifyFarmStaffPassword';
+
 // Real Database States (No Mock Data)
 let adminEvents = [];
 let rosterData = [];
@@ -23,9 +25,34 @@ let moderationReviews = [];
 let moderationFeeds = [];
 
 let html5QrScanner = null;
+let farmAdminInitialized = false;
 
-// Initialize on Load
-document.addEventListener('DOMContentLoaded', () => {
+function toggleFarmStaffOverlay(isAuthenticated) {
+  const layer = document.getElementById('farm-staff-auth-layer');
+  if (!layer) return;
+  if (isAuthenticated) {
+    layer.classList.add('d-none');
+    layer.classList.remove('d-flex');
+  } else {
+    layer.classList.remove('d-none');
+    layer.classList.add('d-flex');
+  }
+}
+
+async function checkIsFarmStaff(user) {
+  if (!user) return false;
+  try {
+    const tokenRes = await user.getIdTokenResult();
+    if (tokenRes && tokenRes.claims && tokenRes.claims.farmStaff === true) {
+      return true;
+    }
+  } catch (_) {}
+  return sessionStorage.getItem('SHUMEI_FARM_STAFF_AUTH') === 'true' && !user.isAnonymous;
+}
+
+function initFarmAdminDashboard() {
+  if (farmAdminInitialized) return;
+  farmAdminInitialized = true;
   initCharts();
   fetchFirestoreEvents();
   fetchFirestoreBookings();
@@ -35,8 +62,74 @@ document.addEventListener('DOMContentLoaded', () => {
   renderModerationLists();
   renderKanbanPipeline();
   initQrScanner();
-  fetchFirestoreBookings();
+}
+
+auth.onAuthStateChanged(async (user) => {
+  const isStaff = await checkIsFarmStaff(user);
+  if (isStaff) {
+    sessionStorage.setItem('SHUMEI_FARM_STAFF_AUTH', 'true');
+    toggleFarmStaffOverlay(true);
+    initFarmAdminDashboard();
+  } else {
+    toggleFarmStaffOverlay(false);
+  }
 });
+
+async function submitFarmStaffLogin(event) {
+  if (event && event.preventDefault) event.preventDefault();
+  const inputEl = document.getElementById('farmStaffPasswordInput');
+  const errEl = document.getElementById('farmStaffAuthError');
+  const btnEl = document.getElementById('btnFarmStaffLogin');
+
+  const password = (inputEl ? inputEl.value : '').trim();
+  if (!password) return;
+
+  if (errEl) {
+    errEl.classList.add('d-none');
+    errEl.innerText = '';
+  }
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.innerText = '驗證中...';
+  }
+
+  try {
+    const resp = await fetch(FARM_STAFF_AUTH_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.ok || !data.customToken) {
+      throw new Error(data.error || '工作人員密碼錯誤或驗證服務暫時無法使用');
+    }
+
+    sessionStorage.setItem('SHUMEI_FARM_STAFF_AUTH', 'true');
+    await auth.signInWithCustomToken(data.customToken);
+    if (inputEl) inputEl.value = '';
+    toggleFarmStaffOverlay(true);
+    initFarmAdminDashboard();
+  } catch (err) {
+    if (errEl) {
+      errEl.innerText = err.message || '驗證失敗，請重新確認密碼';
+      errEl.classList.remove('d-none');
+    }
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.innerText = '驗證並進入營運後台';
+    }
+  }
+}
+
+async function logoutFarmStaff() {
+  sessionStorage.removeItem('SHUMEI_FARM_STAFF_AUTH');
+  farmAdminInitialized = false;
+  try {
+    await auth.signOut();
+  } catch (_) {}
+  toggleFarmStaffOverlay(false);
+}
 
 // Toast notification
 function showAdminToast(message, type = 'success') {

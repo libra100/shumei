@@ -1,9 +1,11 @@
 const { onRequest } = require("firebase-functions/v2/https");
 const { onMessagePublished } = require("firebase-functions/v2/pubsub");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
+const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { defineSecret } = require("firebase-functions/params");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
+const crypto = require("crypto");
 const { messagingApi } = require("@line/bot-sdk");
 const { GoogleGenerativeAI, SchemaType } = require("@google/generative-ai");
 const { PubSub } = require("@google-cloud/pubsub");
@@ -18,6 +20,14 @@ const {
   matchEditorLineUser,
   getDaysUntilEvent
 } = require("./activityReminders");
+const {
+  resolveLineSpeakerName,
+  normalizeSeminarNameField
+} = require("./nameResolver");
+const {
+  resolveCadreBinding,
+  rebuildMemberDirectory
+} = require("./authHandlers");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -727,7 +737,7 @@ exports.processLineEvent = onMessagePublished(
             updatedAt: admin.firestore.FieldValue.serverTimestamp()
           });
 
-          const webUrl = "https://shumei-2025.web.app/youth/list.html?q=" + encodeURIComponent(parsedData.name);
+          const webUrl = "https://shumei-2025.web.app/youth/admin.html?q=" + encodeURIComponent(parsedData.name);
           const replyText = appendModelTag(`🎉 收到入信願書！已成功為「${parsedData.name}」建立成員資料。\n\n📅 入信日期：${parsedData.joinDate} (編號: ${joinDateId})\n🎂 出生日期：${parsedData.born || "未註明"}\n🤝 介紹人：${guideList.join("、") || "無"}\n🌾 世話人：${parsedData.sewajin || "無"}\n📞 電話：${parsedData.phone || parsedData.tel || "未註明"}\n🏠 地址：${parsedData.adress || "未註明"}\n✍️ 建檔人員：${editorLabel}\n\n🔗 點此查看青年部名冊：\n${webUrl}`, aiResponse.usedModel);
 
           await client.replyMessage({
@@ -964,7 +974,7 @@ exports.processLineEvent = onMessagePublished(
             if (!matchedMember) {
               await client.replyMessage({
                 replyToken,
-                messages: [{ type: "text", text: appendModelTag(`查無成員「${targetName}」的聯絡資訊。\n可至青年部名冊查詢：https://shumei-2025.web.app/youth/list.html`, aiResponse.usedModel) }]
+                messages: [{ type: "text", text: appendModelTag(`查無成員「${targetName}」的聯絡資訊。\n可至青年部名冊查詢：https://shumei-2025.web.app/youth/admin.html`, aiResponse.usedModel) }]
               });
               return;
             }
@@ -972,7 +982,7 @@ exports.processLineEvent = onMessagePublished(
             const phone = matchedMember.phone || "未提供";
             const tel = matchedMember.tel || "未提供";
             const adress = matchedMember.adress || "未提供";
-            const replyText = appendModelTag(`👤【${matchedMember.name}】聯絡資訊：\n\n📱 行動電話：${phone}\n☎️ 市內電話：${tel}\n🏠 通訊地址：${adress}\n\n🔗 查看名冊：\nhttps://shumei-2025.web.app/youth/list.html?q=${encodeURIComponent(matchedMember.name)}`, aiResponse.usedModel);
+            const replyText = appendModelTag(`👤【${matchedMember.name}】聯絡資訊：\n\n📱 行動電話：${phone}\n☎️ 市內電話：${tel}\n🏠 通訊地址：${adress}\n\n🔗 查看名冊：\nhttps://shumei-2025.web.app/youth/admin.html?q=${encodeURIComponent(matchedMember.name)}`, aiResponse.usedModel);
 
             await client.replyMessage({
               replyToken,
@@ -1005,7 +1015,7 @@ exports.processLineEvent = onMessagePublished(
             if (!matchedMember) {
               await client.replyMessage({
                 replyToken,
-                messages: [{ type: "text", text: appendModelTag(`查無成員「${targetName}」的靈線資料。\n可至青年部名冊查詢：https://shumei-2025.web.app/youth/list.html`, aiResponse.usedModel) }]
+                messages: [{ type: "text", text: appendModelTag(`查無成員「${targetName}」的靈線資料。\n可至青年部名冊查詢：https://shumei-2025.web.app/youth/admin.html`, aiResponse.usedModel) }]
               });
               return;
             }
@@ -1101,7 +1111,7 @@ exports.processLineEvent = onMessagePublished(
         if (seminars.length === 0) {
           await client.replyMessage({
             replyToken: replyToken,
-            messages: [{ type: "text", text: `🍑【桃子座談會】\n\n${targetMonth}月目前尚無座談會登記紀錄喔！\n可至網站查看完整歷史紀錄：\nhttps://shumei-2025.web.app/seminar.html` }],
+            messages: [{ type: "text", text: `🍑【桃子座談會】\n\n${targetMonth}月目前尚無座談會登記紀錄喔！\n可至網站查看完整歷史紀錄：\nhttps://shumei-2025.web.app/youth/seminar.html` }],
           });
           return;
         }
@@ -1133,7 +1143,7 @@ exports.processLineEvent = onMessagePublished(
           replyText += "\n";
         }
 
-        replyText += `🔗 查看座談會詳細紀錄：\nhttps://shumei-2025.web.app/seminar.html`;
+        replyText += `🔗 查看座談會詳細紀錄：\nhttps://shumei-2025.web.app/youth/seminar.html`;
 
         await client.replyMessage({
           replyToken: replyToken,
@@ -1225,12 +1235,30 @@ exports.processLineEvent = onMessagePublished(
     }
 
     // ==========================================
-    // 功能五：座談會登記與一般問答 (原既有功能)
+    // 功能五：座談會登記與一般問答 (優先將 LINE 暱稱解析為資料庫對應人名)
     // ==========================================
     try {
+      const [editorsDoc, memberSnap] = await Promise.all([
+        db.collection("info").doc("editors").get().catch(() => null),
+        db.collection("member").get().catch(() => null)
+      ]);
+      const editorsData = (editorsDoc && editorsDoc.exists) ? (editorsDoc.data() || {}) : {};
+      const memberDocs = [];
+      if (memberSnap && !memberSnap.empty) {
+        memberSnap.forEach(doc => {
+          const d = doc.data() || {};
+          if (d.name) {
+            memberDocs.push({ id: doc.id, ...d });
+          }
+        });
+      }
+      const speakerInfo = resolveLineSpeakerName(userId, userName, editorsData, memberDocs);
+      const speakerDbName = speakerInfo.resolvedName || userName;
+      logger.info(`[NameResolver] Speaker "${userName}" (${userId || "unknown"}) -> "${speakerDbName}" via ${speakerInfo.matchedSource}`);
+
       const prompt = `
 現在的台北時間是：${nowStr}
-目前發話者的 LINE 名稱是：「${userName}」
+目前發話者在資料庫對應的姓名是：「${speakerDbName}」（LINE 暱稱為：「${userName}」）
 
 請分析以下使用者的訊息，判斷是否為「單筆座談會報名/登記」，或是一般的疑問/閒聊。
 只要使用者提到「進行座談」、「跟...座談」、「開會」、「見面」且包含人名與時間地點，就請視為座談會登記 (isRegistration: true)。
@@ -1243,7 +1271,7 @@ exports.processLineEvent = onMessagePublished(
    - 如果是一般問答、聖業疑問或閒聊，請在 \`reply\` 欄位給出親切簡短的回覆。
 
 如果訊息中有提到相對時間（例如：今天、明天、後天、下週一等），請務必根據上方提供的「現在的台北時間」自動推算，並將 \`date\` 轉換成絕對的日期格式（例如：YYYY/MM/DD 或 YYYY-MM-DD）。
-如果訊息內容有提到「我」，請將「我」自動對應並替換成發話者的名字（${userName}），並在擷取成員名單或對象者時，直接填寫此名字。
+如果訊息內容有提到「我」或發話者自己，請將「我」自動對應並統一替換成發話者在資料庫的姓名（${speakerDbName}），並在擷取成員名單、對象者或參加者時，優先使用資料庫真實姓名而非 LINE 暱稱。
 
 請以 JSON 格式回傳，必須包含以下欄位：
 - isRegistration (布林值：是否為單筆座談會報名/登記，若否則設為 false)
@@ -1282,24 +1310,48 @@ exports.processLineEvent = onMessagePublished(
       const isValidRegistration = parsedData.isRegistration && hasMember && hasDate;
 
       if (isValidRegistration) {
-        const registrationRef = db.collection("seminars").doc();
-        await registrationRef.set({
+        const finalMemberName = normalizeSeminarNameField(
+          parsedData.memberName,
+          userName,
+          speakerDbName,
+          editorsData,
+          memberDocs,
+          false
+        );
+        const finalAttendees = normalizeSeminarNameField(
+          parsedData.attendees || "無",
+          userName,
+          speakerDbName,
+          editorsData,
+          memberDocs,
+          true
+        );
+        const matchedTargetDoc = memberDocs.find(m => m.name && m.name.trim() === finalMemberName);
+
+        const seminarPayload = {
           userId: userId,
           source: "line",
-          memberName: parsedData.memberName,
+          reporterName: speakerDbName,
+          lineDisplayName: userName,
+          memberName: finalMemberName,
           date: parsedData.date,
           time: parsedData.time || "未提供",
           location: parsedData.location || "未提供",
           feelings: parsedData.feelings || "未提供",
           goals: parsedData.goals || "未提供",
-          attendees: parsedData.attendees || "無",
+          attendees: finalAttendees || "無",
           createdAt: admin.firestore.FieldValue.serverTimestamp()
-        });
+        };
+        if (matchedTargetDoc && matchedTargetDoc.id) {
+          seminarPayload.memberId = matchedTargetDoc.id;
+        }
 
-        const targetMember = parsedData.memberName;
-        const webUrl = "https://shumei-2025.web.app/seminar.html?q=" + encodeURIComponent(targetMember);
+        const registrationRef = db.collection("seminars").doc();
+        await registrationRef.set(seminarPayload);
 
-        replyText = "收到您的登記資訊！\n\n成員：" + parsedData.memberName + "\n日期：" + parsedData.date + " " + (parsedData.time || "") + "\n地點：" + (parsedData.location || "未提供") + "\n感受：" + (parsedData.feelings || "未提供") + "\n目標：" + (parsedData.goals || "未提供") + "\n參加者：" + (parsedData.attendees || "無") + "\n\n已為您成功同步至網站紀錄！\n🔗 點此查看網站紀錄：\n" + webUrl;
+        const webUrl = "https://shumei-2025.web.app/youth/seminar.html?q=" + encodeURIComponent(finalMemberName);
+
+        replyText = "收到您的登記資訊！\n\n成員：" + finalMemberName + "\n日期：" + parsedData.date + " " + (parsedData.time || "") + "\n地點：" + (parsedData.location || "未提供") + "\n感受：" + (parsedData.feelings || "未提供") + "\n目標：" + (parsedData.goals || "未提供") + "\n參加者：" + (finalAttendees || "無") + "\n\n已為您成功同步至網站紀錄！\n🔗 點此查看網站紀錄：\n" + webUrl;
       } else {
         if (parsedData.reply && (isPrivateChat || isTagged)) {
           replyText = parsedData.reply;
@@ -1478,6 +1530,204 @@ exports.testActivityNotifications = onRequest(
         success: false,
         error: err.message || String(err)
       });
+    }
+  }
+);
+
+// ==========================================
+// 9. 幹部 Google 帳號首次綁定端點 (方案 A+B)
+// ==========================================
+exports.bindCadreGoogle = onRequest(
+  { region: "asia-east1", cors: true },
+  async (req, res) => {
+    if (req.method !== "POST") {
+      res.status(405).json({ ok: false, error: "Method Not Allowed" });
+      return;
+    }
+
+    try {
+      const authHeader = req.headers.authorization || "";
+      const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+      if (!idToken) {
+        res.status(401).json({ ok: false, error: "缺少身分驗證憑證" });
+        return;
+      }
+
+      const decoded = await admin.auth().verifyIdToken(idToken);
+      const email = (decoded.email || "").trim().toLowerCase();
+      if (!email) {
+        res.status(400).json({ ok: false, error: "請使用包含 Email 之 Google 帳號登入" });
+        return;
+      }
+
+      const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
+      const password = String(body.password || "").trim();
+      const inputName = String(body.name || decoded.name || "").trim();
+
+      if (!password || !inputName) {
+        res.status(400).json({ ok: false, error: "請完整輸入幹部認證密碼與您的姓名" });
+        return;
+      }
+
+      const [setDoc, youthDoc, editorsDoc, adminsDoc] = await Promise.all([
+        db.collection("info").doc("set").get(),
+        db.collection("info").doc("youth").get().catch(() => null),
+        db.collection("info").doc("editors").get().catch(() => null),
+        db.collection("info").doc("admins").get().catch(() => null)
+      ]);
+
+      const validPass = (setDoc.exists && setDoc.data().pass) ? String(setDoc.data().pass) : "shumei567sty";
+      if (password !== validPass) {
+        res.status(403).json({ ok: false, error: "幹部密碼錯誤，請重新確認" });
+        return;
+      }
+
+      const youthLeaders = (youthDoc && youthDoc.exists && Array.isArray(youthDoc.data().leader))
+        ? youthDoc.data().leader
+        : [];
+      const existingEditorsData = (editorsDoc && editorsDoc.exists) ? (editorsDoc.data() || {}) : {};
+      const existingAdminsData = (adminsDoc && adminsDoc.exists) ? (adminsDoc.data() || {}) : {};
+      const nowStr = new Date().toLocaleString("zh-TW", { timeZone: "Asia/Taipei", hour12: false });
+
+      const binding = resolveCadreBinding(existingEditorsData, existingAdminsData, youthLeaders, {
+        email,
+        uid: decoded.uid,
+        inputName,
+        nowStr
+      });
+
+      await Promise.all([
+        db.collection("info").doc("editors").set({
+          editorList: binding.editorList,
+          editors: binding.editorsMap,
+          lineUserIdToName: binding.lineUserIdToName,
+          emailToName: binding.emailToName,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        }, { merge: true }),
+        db.collection("info").doc("admins").set({
+          emails: binding.adminsEmails,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        }, { merge: true }),
+        admin.auth().setCustomUserClaims(decoded.uid, {
+          cadre: true,
+          canEdit: binding.canEdit
+        })
+      ]);
+
+      res.status(200).json({
+        ok: true,
+        name: binding.finalNameKey,
+        canEdit: binding.canEdit,
+        email: binding.email
+      });
+    } catch (err) {
+      logger.error("Error in bindCadreGoogle:", err);
+      res.status(500).json({ ok: false, error: err.message || "綁定失敗" });
+    }
+  }
+);
+
+// ==========================================
+// 10. 幹部密碼登入驗證並簽發 Custom Token (供 LINE 瀏覽器與跨裝置密碼登入)
+// ==========================================
+exports.verifyCadrePassword = onRequest(
+  { region: "asia-east1", cors: true },
+  async (req, res) => {
+    if (req.method !== "POST") {
+      res.status(405).json({ ok: false, error: "Method Not Allowed" });
+      return;
+    }
+
+    try {
+      const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
+      const password = String(body.password || "").trim();
+      if (!password) {
+        res.status(400).json({ ok: false, error: "請輸入幹部管理密碼" });
+        return;
+      }
+
+      const setDoc = await db.collection("info").doc("set").get();
+      const validPass = (setDoc.exists && setDoc.data().pass) ? String(setDoc.data().pass) : "shumei567sty";
+
+      if (password !== validPass) {
+        res.status(403).json({ ok: false, error: "密碼錯誤，請重新確認後再試" });
+        return;
+      }
+
+      const uid = "cadre_pwd_" + crypto.randomBytes(6).toString("hex");
+      const customToken = await admin.auth().createCustomToken(uid, {
+        cadre: true,
+        canEdit: true
+      });
+
+      res.status(200).json({
+        ok: true,
+        customToken,
+        canEdit: true
+      });
+    } catch (err) {
+      logger.error("Error in verifyCadrePassword:", err);
+      res.status(500).json({ ok: false, error: err.message || "驗證失敗" });
+    }
+  }
+);
+
+// ==========================================
+// 11. 自然農法與種子交換會獨立工作人員驗證並簽發 Custom Token
+// ==========================================
+exports.verifyFarmStaffPassword = onRequest(
+  { region: "asia-east1", cors: true },
+  async (req, res) => {
+    if (req.method !== "POST") {
+      res.status(405).json({ ok: false, error: "Method Not Allowed" });
+      return;
+    }
+
+    try {
+      const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
+      const password = String(body.password || "").trim();
+      if (!password) {
+        res.status(400).json({ ok: false, error: "請輸入工作人員專屬密碼" });
+        return;
+      }
+
+      const farmAuthDoc = await db.collection("info").doc("farm_auth").get().catch(() => null);
+      const validPass = (farmAuthDoc && farmAuthDoc.exists && farmAuthDoc.data().pass)
+        ? String(farmAuthDoc.data().pass)
+        : "farm2026";
+
+      if (password !== validPass) {
+        res.status(403).json({ ok: false, error: "工作人員密碼錯誤，請重新確認" });
+        return;
+      }
+
+      const uid = "farm_staff_" + crypto.randomBytes(6).toString("hex");
+      const customToken = await admin.auth().createCustomToken(uid, {
+        farmStaff: true
+      });
+
+      res.status(200).json({
+        ok: true,
+        customToken
+      });
+    } catch (err) {
+      logger.error("Error in verifyFarmStaffPassword:", err);
+      res.status(500).json({ ok: false, error: err.message || "驗證失敗" });
+    }
+  }
+);
+
+// ==========================================
+// 12. 自動同步零個資公開名冊 `info/member_directory`
+// ==========================================
+exports.syncPublicMemberDirectory = onDocumentWritten(
+  { document: "member/{docId}", region: "asia-east1" },
+  async () => {
+    try {
+      const count = await rebuildMemberDirectory(db);
+      logger.info(`[MemberDirectory] Synced ${count} PII-free member records to info/member_directory`);
+    } catch (err) {
+      logger.error("[MemberDirectory] Failed to sync public member directory:", err);
     }
   }
 );

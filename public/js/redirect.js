@@ -8,8 +8,10 @@
 
   const URL_REDIRECT_MAP = {
     // 青年部模組
-    '/list.html': '/youth/list.html',
-    '/list': '/youth/list.html',
+    '/list.html': '/youth/admin.html',
+    '/list': '/youth/admin.html',
+    '/youth/list.html': '/youth/admin.html',
+    '/youth/list': '/youth/admin.html',
     '/admin.html': '/youth/admin.html',
     '/admin': '/youth/admin.html',
     '/group.html': '/youth/group.html',
@@ -28,6 +30,14 @@
     // 種子交換會模組
     '/change.html': '/seed/change.html',
     '/change': '/seed/change.html',
+    '/swap.html': '/seed/swap.html',
+    '/swap': '/seed/swap.html',
+
+    // 現場自助櫃檯模組
+    '/front.html': '/scheduling/front.html',
+    '/front': '/scheduling/front.html',
+    '/shumei-front.html': '/scheduling/front.html',
+    '/shumei-front': '/scheduling/front.html',
 
     // 活動與研修模組 (Activities)
     '/training.html': '/activities/training.html',

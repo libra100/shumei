@@ -106,11 +106,26 @@ let distinctGroupsCache = [];
 
 async function loadMemberList() {
   try {
-    const snap = await db.collection('member').get();
     allMembersCache = [];
-    snap.forEach(doc => {
-      allMembersCache.push({ id: doc.id, ...doc.data() });
-    });
+    const dirDoc = await db.collection('info').doc('member_directory').get().catch(() => null);
+    if (dirDoc && dirDoc.exists && Array.isArray(dirDoc.data().members) && dirDoc.data().members.length > 0) {
+      allMembersCache = dirDoc.data().members.map(m => ({
+        id: m.id || '',
+        name: m.name || '',
+        leader: m.leader || '未分組',
+        part: m.part || '',
+        guide: m.guide || []
+      }));
+    }
+
+    if (allMembersCache.length === 0) {
+      const snap = await db.collection('member').get().catch(() => null);
+      if (snap) {
+        snap.forEach(doc => {
+          allMembersCache.push({ id: doc.id, ...doc.data() });
+        });
+      }
+    }
 
     // 嘗試從 info/youth 取得官方組別推薦順序
     let orderedLeaders = [];

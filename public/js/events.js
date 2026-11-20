@@ -18,10 +18,63 @@ let allRegistrations = [];
 let currentCategory = 'all';
 let qrScanner = null;
 
+function isLeaderUser() {
+  return sessionStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' ||
+         localStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' ||
+         localStorage.getItem('SHUMEI_USER_ROLE') === 'leader';
+}
+
+function canEditEvents() {
+  if (!isLeaderUser()) return false;
+  const storedCanEdit = sessionStorage.getItem('SHUMEI_CAN_EDIT') ?? localStorage.getItem('SHUMEI_CAN_EDIT');
+  return storedCanEdit !== 'false';
+}
+
+function escapeEventHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getCachedMemberName() {
+  const last = (localStorage.getItem('SHUMEI_LAST_REPORTER_NAME') || '').trim();
+  if (last) return last;
+  try {
+    const raw = localStorage.getItem('SHUMEI_MEMBER_IDENTITY');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.name) return String(parsed.name).trim();
+    }
+  } catch (e) {
+    // ignore JSON parse error
+  }
+  return '';
+}
+
+function applyEventsRoleUI() {
+  const actionsEl = document.getElementById('events-cadre-actions');
+  const publishBtn = document.getElementById('btn-publish-event');
+  if (!actionsEl) return;
+  if (isLeaderUser()) {
+    actionsEl.classList.remove('d-none');
+    actionsEl.classList.add('d-flex');
+    if (publishBtn) publishBtn.classList.toggle('d-none', !canEditEvents());
+  } else {
+    actionsEl.classList.add('d-none');
+    actionsEl.classList.remove('d-flex');
+  }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+  applyEventsRoleUI();
   loadEventsData();
   loadRegistrationsData();
-  loadCadresForEventPublish();
+  if (isLeaderUser()) {
+    loadCadresForEventPublish();
+  }
 });
 
 // 載入幹部清單供活動負責人欄位選擇
@@ -103,10 +156,13 @@ function renderEvents() {
 
   if (filtered.length === 0) {
     const categoryText = currentCategory === 'all' ? '' : `「${currentCategory}」類別的`;
+    const actionHint = isLeaderUser()
+      ? '點擊右上角「發布」建立。'
+      : '敬請期待幹部最新公告。';
     container.innerHTML = `
       <div class="col-12 text-center text-muted py-5">
         <i class="fa-solid fa-calendar-xmark fa-3x mb-3 opacity-50"></i>
-        <p>目前尚無${categoryText}公開活動，點擊右上角「＋發布新活動」建立。</p>
+        <p>目前尚無${categoryText}公開活動，${actionHint}</p>
       </div>
     `;
     return;
@@ -165,6 +221,12 @@ function renderEvents() {
               style="font-size: 12px;">
               ${isFull ? '名額已滿' : '<i class="fa-solid fa-signature me-1"></i> 即刻線上報名'}
             </button>
+            ${isLeaderUser() ? `
+            <button class="btn btn-sm btn-outline-info w-100 py-1 mt-1 interactive"
+              onclick="openEventRosterModal('${evt.id}')"
+              style="font-size: 11px;">
+              <i class="fa-solid fa-users me-1"></i> 報名名單與簽到狀態
+            </button>` : ''}
           </div>
         </div>
       </div>
@@ -185,7 +247,7 @@ function filterEvents(category, btn) {
 function openRegisterModal(eventId, eventTitle) {
   document.getElementById('reg-event-id').value = eventId;
   document.getElementById('reg-event-title').innerText = `報名：${eventTitle}`;
-  document.getElementById('reg-user-name').value = localStorage.getItem('SHUMEI_LAST_REPORTER_NAME') || '';
+  document.getElementById('reg-user-name').value = getCachedMemberName();
   document.getElementById('reg-user-phone').value = '';
   document.getElementById('reg-user-group').value = '';
   document.getElementById('reg-user-notes').value = '';
@@ -193,7 +255,7 @@ function openRegisterModal(eventId, eventTitle) {
   new bootstrap.Modal(document.getElementById('registerModal')).show();
 }
 
-function submitRegistration() {
+async function submitRegistration() {
   const eventId = document.getElementById('reg-event-id').value;
   const name = document.getElementById('reg-user-name').value.trim();
   const phone = document.getElementById('reg-user-phone').value.trim();
@@ -208,6 +270,15 @@ function submitRegistration() {
   const targetEvent = allEvents.find(e => e.id === eventId);
   if (!targetEvent) return;
 
+  try {
+    if (!auth.currentUser) {
+      await auth.signInAnonymously();
+    }
+  } catch (authErr) {
+    console.warn("Anonymous auth for registration warning:", authErr);
+  }
+  const currentUid = auth.currentUser ? auth.currentUser.uid : null;
+
   const ticketCode = `SHM-${Date.now().toString(36).toUpperCase()}-${Math.floor(Math.random()*1000)}`;
 
   const regItem = {
@@ -220,9 +291,25 @@ function submitRegistration() {
     phone: phone,
     group: group,
     notes: notes,
+    uid: currentUid,
     checkedIn: false,
     timestamp: new Date().toISOString()
   };
+
+  try {
+    await db.collection('activities_registrations').doc(ticketCode).set({
+      ...regItem,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    await db.collection('activities_events').doc(eventId).update({
+      registeredCount: firebase.firestore.FieldValue.increment(1)
+    }).catch(() => {});
+    db.collection('events').doc(eventId).update({
+      registeredCount: firebase.firestore.FieldValue.increment(1)
+    }).catch(() => {});
+  } catch (err) {
+    console.warn("Firestore registration sync warning:", err);
+  }
 
   allRegistrations.push(regItem);
   localStorage.setItem('SHUMEI_ACTIVITIES_REGISTRATIONS', JSON.stringify(allRegistrations));
@@ -232,7 +319,7 @@ function submitRegistration() {
   localStorage.setItem('SHUMEI_ACTIVITIES_EVENTS', JSON.stringify(allEvents));
 
   // 關閉報名 Modal
-  bootstrap.Modal.getInstance(document.getElementById('registerModal')).hide();
+  bootstrap.Modal.getInstance(document.getElementById('registerModal'))?.hide();
   renderEvents();
 
   // 展現專屬入場 QR Code 憑證
@@ -263,6 +350,10 @@ function showTicketModal(regItem) {
 // ================= 發布新活動 =================
 
 function openPublishModal() {
+  if (!canEditEvents()) {
+    alert("此功能僅限可編輯幹部使用。");
+    return;
+  }
   document.getElementById('pub-title').value = '';
   document.getElementById('pub-category').value = '研修營隊';
   document.getElementById('pub-start-time').value = '';
@@ -271,19 +362,14 @@ function openPublishModal() {
   const respEl = document.getElementById('pub-responsible');
   if (respEl) respEl.value = '';
   document.getElementById('pub-fee').value = '免費參加';
-  document.getElementById('pub-auth-pwd').value = '';
   document.getElementById('pub-desc').value = '';
 
   new bootstrap.Modal(document.getElementById('publishModal')).show();
 }
 
 function submitPublishEvent() {
-  const pwd = document.getElementById('pub-auth-pwd').value.trim();
-  const isLeader = sessionStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' || 
-                   localStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' || 
-                   localStorage.getItem('SHUMEI_USER_ROLE') === 'leader';
-  if (!isLeader && pwd !== '1234') {
-    alert("幹部授權密碼錯誤！(預設: 1234)");
+  if (!canEditEvents()) {
+    alert("此功能僅限可編輯幹部使用。");
     return;
   }
 
@@ -328,7 +414,7 @@ function submitPublishEvent() {
     console.warn("Firestore publish events warning:", err);
   });
 
-  bootstrap.Modal.getInstance(document.getElementById('publishModal')).hide();
+  bootstrap.Modal.getInstance(document.getElementById('publishModal'))?.hide();
   renderEvents();
   alert(`🎉 活動「${title}」已成功公開發布！${responsiblePerson ? `\n👤 指定負責人：${responsiblePerson}` : ''}`);
 }
@@ -336,6 +422,10 @@ function submitPublishEvent() {
 // ================= 現場相機 QR Code 簽到掃描器 =================
 
 function openScannerModal() {
+  if (!isLeaderUser()) {
+    alert("此功能僅限幹部使用，請先以幹部身分登入。");
+    return;
+  }
   new bootstrap.Modal(document.getElementById('scannerModal')).show();
   startScanner();
 }
@@ -364,21 +454,52 @@ function startScanner() {
   });
 }
 
-function handleScannedTicket(code) {
+async function handleScannedTicket(code) {
   const resultEl = document.getElementById('scan-result');
-  const reg = allRegistrations.find(r => r.ticketCode === code);
+  let reg = null;
+
+  try {
+    const docSnap = await db.collection('activities_registrations').doc(code).get().catch(() => null);
+    if (docSnap && docSnap.exists) {
+      reg = { ticketCode: docSnap.id, ...docSnap.data() };
+    }
+  } catch (err) {
+    console.warn("Firestore ticket lookup warning:", err);
+  }
+
+  if (!reg) {
+    reg = allRegistrations.find(r => r.ticketCode === code) || null;
+  }
 
   if (reg) {
     if (reg.checkedIn) {
       resultEl.className = 'p-2 rounded-2 bg-warning text-dark text-center font-weight-bold';
       resultEl.innerText = `⚠️【重複報到】${reg.name} 之前已完成簽到！`;
     } else {
+      const checkInTime = new Date().toLocaleTimeString();
       reg.checkedIn = true;
-      reg.checkInTime = new Date().toLocaleTimeString();
+      reg.checkInTime = checkInTime;
+
+      try {
+        await db.collection('activities_registrations').doc(code).update({
+          checkedIn: true,
+          checkInTime: checkInTime,
+          checkedInAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+      } catch (updErr) {
+        console.warn("Firestore ticket check-in update warning:", updErr);
+      }
+
+      const localIdx = allRegistrations.findIndex(r => r.ticketCode === code);
+      if (localIdx >= 0) {
+        allRegistrations[localIdx] = { ...allRegistrations[localIdx], checkedIn: true, checkInTime };
+      } else {
+        allRegistrations.push(reg);
+      }
       localStorage.setItem('SHUMEI_ACTIVITIES_REGISTRATIONS', JSON.stringify(allRegistrations));
 
       resultEl.className = 'p-2 rounded-2 bg-success text-white text-center font-weight-bold';
-      resultEl.innerText = `✅【簽到成功】${reg.name} 歡迎參加！(${reg.checkInTime})`;
+      resultEl.innerText = `✅【簽到成功】${reg.name} 歡迎參加！(${checkInTime})`;
 
       // 播放輕柔成功音效（Web Audio API）
       playCheckInBeep();
@@ -387,6 +508,81 @@ function handleScannedTicket(code) {
     resultEl.className = 'p-2 rounded-2 bg-danger text-white text-center';
     resultEl.innerText = `❌ 無效的報到代碼：${code}`;
   }
+}
+
+// ================= 幹部檢視活動報名名單 =================
+
+async function openEventRosterModal(eventId) {
+  if (!isLeaderUser()) return;
+  const evt = allEvents.find(e => e.id === eventId);
+  const titleEl = document.getElementById('roster-modal-title');
+  const badgeEl = document.getElementById('roster-summary-badge');
+  const bodyEl = document.getElementById('event-roster-body');
+  if (titleEl) titleEl.innerText = evt ? `${evt.title} - 報名名單` : '活動報名名單';
+  if (badgeEl) badgeEl.innerText = '讀取中...';
+  if (bodyEl) bodyEl.innerHTML = '<div class="text-center py-4 text-muted small">正在同步雲端報名名單...</div>';
+
+  const modalEl = document.getElementById('eventRosterModal');
+  if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).show();
+
+  let list = [];
+  try {
+    const snap = await db.collection('activities_registrations').where('eventId', '==', eventId).get();
+    snap.forEach(doc => list.push({ ticketCode: doc.id, ...doc.data() }));
+  } catch (err) {
+    console.warn("Firestore roster fetch warning, falling back to local cache:", err);
+  }
+
+  if (list.length === 0) {
+    list = allRegistrations.filter(r => r.eventId === eventId);
+  }
+
+  const checkedInCount = list.filter(r => r.checkedIn).length;
+  if (badgeEl) badgeEl.innerText = `共 ${list.length} 人報名 · 已簽到 ${checkedInCount} 人`;
+
+  if (!bodyEl) return;
+  if (list.length === 0) {
+    bodyEl.innerHTML = '<div class="text-center py-4 text-muted small">目前尚無任何報名紀錄。</div>';
+    return;
+  }
+
+  bodyEl.innerHTML = list.map(reg => `
+    <div class="p-3 rounded-2 d-flex flex-wrap justify-content-between align-items-center gap-2" style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1);">
+      <div>
+        <div class="fw-bold text-white">${escapeEventHtml(reg.name || '未命名')} <span class="small text-info fw-normal ms-1">${escapeEventHtml(reg.group || '')}</span></div>
+        <div class="small text-muted" style="font-size: 11px;">📞 ${escapeEventHtml(reg.phone || '-')} · 🎟️ ${escapeEventHtml(reg.ticketCode || '')}</div>
+        ${reg.notes ? `<div class="small text-light mt-1" style="font-size: 11px;">備註：${escapeEventHtml(reg.notes)}</div>` : ''}
+      </div>
+      <div>
+        ${reg.checkedIn
+          ? `<span class="badge bg-success px-2 py-1">已簽到 ${escapeEventHtml(reg.checkInTime || '')}</span>`
+          : `<button class="btn btn-sm btn-outline-info py-1 px-2" onclick="checkInFromRoster('${escapeEventHtml(reg.ticketCode)}', '${escapeEventHtml(eventId)}')">手動簽到</button>`}
+      </div>
+    </div>
+  `).join('');
+}
+
+async function checkInFromRoster(ticketCode, eventId) {
+  if (!isLeaderUser()) return;
+  const checkInTime = new Date().toLocaleTimeString();
+  try {
+    await db.collection('activities_registrations').doc(ticketCode).update({
+      checkedIn: true,
+      checkInTime,
+      checkedInAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+  } catch (err) {
+    console.warn("Manual roster check-in sync warning:", err);
+  }
+
+  const localItem = allRegistrations.find(r => r.ticketCode === ticketCode);
+  if (localItem) {
+    localItem.checkedIn = true;
+    localItem.checkInTime = checkInTime;
+    localStorage.setItem('SHUMEI_ACTIVITIES_REGISTRATIONS', JSON.stringify(allRegistrations));
+  }
+  playCheckInBeep();
+  openEventRosterModal(eventId);
 }
 
 function stopScanner() {

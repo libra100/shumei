@@ -21,6 +21,7 @@ let ganttVolunteers = [];
 let currentYearMonth = '';
 let editingJobsList = [];
 let manageJobsModalInstance = null;
+let canEditDashboard = false;
 
 const DEFAULT_RECRUITMENT_JOBS = [
   { id: 'tag_worship', label: '參拜護持', icon: '🙏', desc: '參拜日前置準備、引導與現場奉事協助', active: true },
@@ -34,24 +35,112 @@ const DEFAULT_RECRUITMENT_JOBS = [
 
 const GANTTCRAFT_URL = "https://firestore.googleapis.com/v1/projects/gantt-craft-2026/databases/(default)/documents/ganttcraft_projects/shumei";
 
+async function resolveDashboardRole(user) {
+  const uid = user ? (user.uid || '') : '';
+  if (uid.startsWith('farm_staff_')) {
+    return { isCadre: false, canEdit: false, cadreName: '' };
+  }
+
+  let claims = {};
+  try {
+    const tokenRes = await user.getIdTokenResult();
+    claims = tokenRes.claims || {};
+  } catch (_) {}
+
+  const isLeaderFlag = sessionStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' ||
+                       localStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' ||
+                       localStorage.getItem('SHUMEI_USER_ROLE') === 'leader';
+
+  if (claims.cadre === true) {
+    return {
+      isCadre: true,
+      canEdit: claims.canEdit === true,
+      cadreName: claims.name || user.displayName || '幹部'
+    };
+  }
+
+  if (user.isAnonymous || (!user.email && uid.startsWith('cadre_pwd_'))) {
+    if (!isLeaderFlag) {
+      return { isCadre: false, canEdit: false, cadreName: '' };
+    }
+    const storedCanEdit = sessionStorage.getItem('SHUMEI_CAN_EDIT') ?? localStorage.getItem('SHUMEI_CAN_EDIT');
+    const storedName = sessionStorage.getItem('SHUMEI_CADRE_NAME') || localStorage.getItem('SHUMEI_CADRE_NAME') || '小組長（密碼登入）';
+    return {
+      isCadre: true,
+      canEdit: storedCanEdit !== 'false',
+      cadreName: storedName
+    };
+  }
+
+  if (user.email) {
+    const emailLower = user.email.trim().toLowerCase();
+    try {
+      const [adminsDoc, editorsDoc] = await Promise.all([
+        db.collection('info').doc('admins').get().catch(() => null),
+        db.collection('info').doc('editors').get().catch(() => null)
+      ]);
+      const adminsEmails = (adminsDoc && adminsDoc.exists && Array.isArray(adminsDoc.data().emails))
+        ? adminsDoc.data().emails.map(e => String(e || '').trim().toLowerCase())
+        : [];
+      const inAdmins = adminsEmails.includes(emailLower);
+
+      const editorsData = (editorsDoc && editorsDoc.exists) ? (editorsDoc.data() || {}) : {};
+      const editorsMap = editorsData.editors || {};
+      const emailToName = editorsData.emailToName || {};
+      let matchedName = emailToName[emailLower] || '';
+      let matchedRec = matchedName ? editorsMap[matchedName] : null;
+      if (!matchedRec) {
+        for (const [k, rec] of Object.entries(editorsMap)) {
+          if (rec && String(rec.email || '').trim().toLowerCase() === emailLower) {
+            matchedName = rec.name || k;
+            matchedRec = rec;
+            break;
+          }
+        }
+      }
+
+      if (matchedRec && matchedRec.active === false) {
+        return { isCadre: false, canEdit: false, cadreName: '' };
+      }
+      if (inAdmins || (matchedRec && matchedRec.active !== false)) {
+        return {
+          isCadre: true,
+          canEdit: Boolean(inAdmins || (matchedRec && matchedRec.canEdit === true)),
+          cadreName: matchedName || user.displayName || user.email
+        };
+      }
+    } catch (e) {
+      console.warn("Dashboard 權限檢查失敗:", e);
+    }
+  }
+
+  return { isCadre: false, canEdit: false, cadreName: '' };
+}
+
+function applyDashboardEditModeUI() {
+  const manageBtn = document.getElementById('btn-manage-jobs');
+  const clearBtn = document.getElementById('btn-clear-volunteers');
+  const readonlyBadge = document.getElementById('dashboard-readonly-badge');
+  if (manageBtn) manageBtn.classList.toggle('d-none', !canEditDashboard);
+  if (clearBtn) clearBtn.classList.toggle('d-none', !canEditDashboard);
+  if (readonlyBadge) readonlyBadge.classList.toggle('d-none', canEditDashboard);
+}
+
 // Authentication Listener
-auth.onAuthStateChanged((user) => {
+auth.onAuthStateChanged(async (user) => {
   if (user) {
-    const isLeader = sessionStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' || 
-                     localStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' || 
-                     localStorage.getItem('SHUMEI_USER_ROLE') === 'leader';
-    if (user.isAnonymous && !isLeader) {
-      // 匿名且非幹部身分，導向一般信徒專區
+    const role = await resolveDashboardRole(user);
+    if (!role.isCadre) {
       window.location.href = '/member/index.html';
       return;
     }
+    canEditDashboard = Boolean(role.canEdit);
+    applyDashboardEditModeUI();
+
     const nameEl = document.getElementById('user-display-name');
     if (nameEl) {
-      if (user.displayName) {
-        nameEl.innerText = `幹部：${user.displayName}`;
-      } else {
-        nameEl.innerText = `幹部：小組長（密碼登入）`;
-      }
+      const labelName = role.cadreName || user.displayName || '幹部';
+      nameEl.innerText = canEditDashboard ? `幹部：${labelName}` : `幹部（唯讀）：${labelName}`;
     }
     initDashboard();
   } else {
@@ -61,7 +150,11 @@ auth.onAuthStateChanged((user) => {
 
 function signOut() {
   sessionStorage.removeItem('SHUMEI_LEADER_AUTH');
+  sessionStorage.removeItem('SHUMEI_CAN_EDIT');
+  sessionStorage.removeItem('SHUMEI_CADRE_NAME');
   localStorage.removeItem('SHUMEI_LEADER_AUTH');
+  localStorage.removeItem('SHUMEI_CAN_EDIT');
+  localStorage.removeItem('SHUMEI_CADRE_NAME');
   localStorage.removeItem('SHUMEI_USER_ROLE');
   auth.signOut().then(() => {
     window.location.href = '/index.html';
@@ -84,6 +177,7 @@ function initDashboard() {
   // Fetch all parallel sections
   loadMembersData();
   loadGanttCraftData();
+  loadCloudEventsOverview();
   loadSeminarsData();
   loadJyoreiData();
 }
@@ -331,10 +425,67 @@ async function loadGanttCraftData() {
       }
     }
 
+    // 3. 連動淨靈統計區塊：顯示本月 GanttCraft 淨靈推廣 / 未信徒引導排程與意願人數
+    const jyoreiGanttEl = document.getElementById('dash-jyorei-gantt-summary');
+    if (jyoreiGanttEl) {
+      const jyoreiSched = tagCounts['tag_johrei'] || 0;
+      const nonbelieverSched = tagCounts['tag_nonbeliever'] || 0;
+      const jyoreiVol = ganttVolunteers.filter(v => v.tagId === 'tag_johrei').length;
+      const nonbelieverVol = ganttVolunteers.filter(v => v.tagId === 'tag_nonbeliever').length;
+      jyoreiGanttEl.innerHTML = `本月排程連動：☀️ 淨靈實踐 <strong class="text-info">${jyoreiSched}</strong> 班（${jyoreiVol} 人報名） • 🤝 未信徒引導 <strong class="text-success">${nonbelieverSched}</strong> 班（${nonbelieverVol} 人報名）`;
+    }
+
   } catch (err) {
     console.warn("Could not sync GanttCraft data:", err);
     if (loadingEl) loadingEl.innerText = "暫時無法連線至 GanttCraft 排程系統";
     if (volLoadingEl) volLoadingEl.innerText = "暫時無法讀取工作意願清單";
+    const jyoreiGanttEl = document.getElementById('dash-jyorei-gantt-summary');
+    if (jyoreiGanttEl) jyoreiGanttEl.innerText = "本月排程連動：暫無法取得 GanttCraft 排程";
+  }
+}
+
+/**
+ * 2b. 近期雲端活動與報名統計 (activities_events)
+ */
+async function loadCloudEventsOverview() {
+  const listEl = document.getElementById('dash-cloud-events-list');
+  if (!listEl) return;
+
+  try {
+    let snap = await db.collection('activities_events').get().catch(() => null);
+    if (!snap || snap.empty) {
+      snap = await db.collection('events').get().catch(() => null);
+    }
+
+    if (!snap || snap.empty) {
+      listEl.innerHTML = '<div class="col-12 text-muted small">目前雲端尚無已發布活動，請至活動中心建立。</div>';
+      return;
+    }
+
+    const events = [];
+    snap.forEach(doc => events.push({ id: doc.id, ...doc.data() }));
+    events.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+    const recent = events.slice(0, 4);
+
+    listEl.innerHTML = recent.map(ev => {
+      const regCount = Number(ev.registeredCount ?? ev.registered ?? 0) || 0;
+      const cap = Number(ev.capacity ?? 0) || 0;
+      const capText = cap > 0 ? `${regCount} / ${cap} 人` : `${regCount} 人報名`;
+      return `
+        <div class="col-12 col-md-6">
+          <div class="p-2 rounded d-flex justify-content-between align-items-center" style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08);">
+            <div class="text-truncate me-2">
+              <div class="fw-bold text-white text-truncate">${escapeHtml(ev.title || '未命名活動')}</div>
+              <div class="text-muted" style="font-size: 11px;">${escapeHtml(ev.date || '')} ${escapeHtml(ev.location || '')}</div>
+            </div>
+            <span class="badge bg-info bg-opacity-25 text-info flex-shrink-0">${capText}</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+  } catch (err) {
+    console.warn("Could not load cloud events overview:", err);
+    listEl.innerHTML = '<div class="col-12 text-muted small">無法讀取雲端活動資料</div>';
   }
 }
 
@@ -342,6 +493,10 @@ async function loadGanttCraftData() {
  * 清空本月成員工作意願 (每月清空機制)
  */
 async function clearMonthlyVolunteers() {
+  if (!canEditDashboard) {
+    alert("目前為唯讀檢視權限，無法執行清空操作。");
+    return;
+  }
   if (!confirm(`確定要清空本月 (${currentYearMonth}) 的所有成員報名意願嗎？\n清空後成員可重新提交意願。`)) {
     return;
   }
@@ -526,6 +681,10 @@ async function getDynamicTagLabels() {
 }
 
 async function openManageJobsModal() {
+  if (!canEditDashboard) {
+    alert("目前為唯讀檢視權限，無法編輯招募項目。");
+    return;
+  }
   const modalEl = document.getElementById('manageJobsModal');
   if (!modalEl) return;
   if (!manageJobsModalInstance) {
@@ -672,6 +831,10 @@ function resetToDefaultJobs() {
 }
 
 async function saveRecruitmentJobs() {
+  if (!canEditDashboard) {
+    alert("目前為唯讀檢視權限，無法儲存修改。");
+    return;
+  }
   syncAllRowsFromDOM();
 
   for (let i = 0; i < editingJobsList.length; i++) {

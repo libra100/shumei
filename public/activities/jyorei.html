@@ -197,7 +197,6 @@
     <div class="jyorei-header-nav d-none d-lg-flex align-items-center gap-1">
       <a href="/youth/admin.html">青年名單</a>
       <a href="/scheduling/">值班排程</a>
-      <a href="/scheduling/front.html">現場櫃檯</a>
       <a href="/youth/group.html">分組</a>
       <a href="/youth/seminar.html">座談會</a>
       <a href="/activities/training.html">研修排班</a>
@@ -208,7 +207,10 @@
     </div>
 
     <div class="d-flex gap-2">
-      <a href="/youth/lineage.html" class="btn btn-sm btn-outline-info rounded-pill px-2 py-0 interactive" style="font-size: 11px;">
+      <a id="btn-jyorei-scheduling" href="/scheduling/index.html" target="_blank" rel="noopener" class="btn btn-sm btn-outline-warning rounded-pill px-2 py-0 interactive d-none" style="font-size: 11px;">
+        <i class="fa-solid fa-calendar-days me-1"></i>排程台
+      </a>
+      <a id="btn-lineage-universe" href="/youth/lineage.html" class="btn btn-sm btn-outline-info rounded-pill px-2 py-0 interactive d-none" style="font-size: 11px;">
         <i class="fa-solid fa-circle-nodes me-1"></i>靈線宇宙
       </a>
     </div>
@@ -219,11 +221,11 @@
     <!-- 響應式佈局：桌面版採左右雙欄 (免滾動)，手機版採緊湊單欄 (第一屏即達) -->
     <div class="row g-3">
       
-      <!-- 左欄 (桌面版) / 頂部 (手機版)：全會願景進度 Banner + 成就卡片 -->
+      <!-- 左欄 (桌面版) / 頂部 (手機版)：全會願景進度 Banner (僅幹部) + 個人成就卡片 -->
       <div class="col-12 col-lg-5">
         
-        <!-- 1. 全會實踐成果統計 (真實資料庫統計，無模擬假資料) -->
-        <div class="vision-card noise-overlay mb-3">
+        <!-- 1. 全會實踐成果統計 (僅幹部顯示，真實資料庫統計，無模擬假資料) -->
+        <div id="global-jyorei-stats-card" class="vision-card noise-overlay mb-3 d-none">
           <div class="d-flex justify-content-between align-items-center mb-2">
             <span class="badge bg-info text-dark px-2 py-1 font-weight-bold" style="font-size: 11px;">
               ☀️ 全會淨靈實踐統計
@@ -258,8 +260,8 @@
         <!-- 2. 個人與靈線累計成就 (桌面版常駐，手機版緊湊) -->
         <div class="glass-card noise-overlay mb-3">
           <div class="d-flex justify-content-between align-items-center mb-2 pb-1 border-bottom border-secondary border-opacity-25">
-            <h6 class="text-white mb-0 font-weight-bold" style="font-size: 13px;">
-              <i class="fa-solid fa-chart-line me-1 text-info"></i>個人與靈線累計成就
+            <h6 id="personal-stats-title" class="text-white mb-0 font-weight-bold" style="font-size: 13px;">
+              <i class="fa-solid fa-chart-line me-1 text-info"></i>個人淨靈累計成就
             </h6>
             <span class="badge bg-success" style="font-size: 10px;"><i class="fa-solid fa-medal me-1"></i>傳道先鋒</span>
           </div>
@@ -275,14 +277,14 @@
             </div>
             <div class="col-4 p-2 rounded-2 bg-dark border border-secondary">
               <div class="text-muted" style="font-size: 10px;">連續打卡</div>
-              <div class="text-info font-weight-bold h6 mb-0" id="stat-streak">1 天</div>
+              <div class="text-info font-weight-bold h6 mb-0" id="stat-streak">0 天</div>
             </div>
           </div>
 
           <!-- 近期紀錄 (桌面版展開，手機版摺疊預覽) -->
           <div class="mt-2 pt-2 border-top border-secondary border-opacity-25">
             <div class="d-flex justify-content-between align-items-center mb-1">
-              <span class="text-muted" style="font-size: 11px;">近期打卡動態</span>
+              <span id="recent-logs-title" class="text-muted" style="font-size: 11px;">近期打卡動態</span>
             </div>
             <div id="recent-logs" class="list-group list-group-flush rounded-2 border border-secondary" style="max-height: 140px; overflow-y: auto;">
               <!-- Rendered dynamically -->

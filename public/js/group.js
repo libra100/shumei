@@ -22,40 +22,73 @@ const LEGACY_CODE_MAP = {
 };
 
 var activityItems = [...DEFAULT_ACTIVITY_ITEMS];
+var canEditGroup = false;
 
-auth.onAuthStateChanged((user) => {
-  if (user) {
-    console.log("已登入 UID:", user.uid);
-    const isLeader = sessionStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' || 
-                     localStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' || 
-                     localStorage.getItem('SHUMEI_USER_ROLE') === 'leader';
-    
-    // Check user role to set links
-    if (user.isAnonymous) {
-      if (isLeader) {
-        setLinks('admin.html');
-      } else {
-        setLinks('list.html');
+function applyGroupEditPermissions(allowEdit) {
+  canEditGroup = allowEdit === true;
+  const manageBtn = document.getElementById('btn-manage-activity-items');
+  const saveBtn = document.getElementById('btn_up');
+  if (manageBtn) manageBtn.classList.toggle('d-none', !canEditGroup);
+  if (saveBtn) saveBtn.classList.toggle('d-none', !canEditGroup);
+}
+
+auth.onAuthStateChanged(async (user) => {
+  if (!user) {
+    window.location.href = '/index.html';
+    return;
+  }
+  console.log("已登入 UID:", user.uid);
+  const isLeader = sessionStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' ||
+                   localStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' ||
+                   localStorage.getItem('SHUMEI_USER_ROLE') === 'leader';
+
+  if (user.isAnonymous || (!user.email && (user.uid || '').startsWith('cadre_pwd_'))) {
+    if (!isLeader) {
+      window.location.replace('/member/index.html');
+      return;
+    }
+    let allow = sessionStorage.getItem('SHUMEI_CAN_EDIT') !== 'false' && localStorage.getItem('SHUMEI_CAN_EDIT') !== 'false';
+    try {
+      const tokenRes = await user.getIdTokenResult();
+      if (tokenRes && tokenRes.claims && typeof tokenRes.claims.canEdit === 'boolean') {
+        allow = tokenRes.claims.canEdit;
       }
+    } catch (_) {}
+    applyGroupEditPermissions(allow);
+    setLinks('admin.html');
+    initData();
+  } else if (user.email) {
+    const emailLower = user.email.trim().toLowerCase();
+    try {
+      const [adminsSnap, editorsSnap, tokenRes] = await Promise.all([
+        db.collection('info').doc('admins').get().catch(() => null),
+        db.collection('info').doc('editors').get().catch(() => null),
+        user.getIdTokenResult().catch(() => ({ claims: {} }))
+      ]);
+      const claims = (tokenRes && tokenRes.claims) || {};
+      const adminsEmails = (adminsSnap && adminsSnap.exists && Array.isArray(adminsSnap.data().emails))
+        ? adminsSnap.data().emails.map(e => String(e || '').trim().toLowerCase())
+        : [];
+      const inAdmins = adminsEmails.includes(emailLower);
+      const edData = (editorsSnap && editorsSnap.exists) ? (editorsSnap.data() || {}) : {};
+      const edMap = edData.editors || {};
+      const emailToName = edData.emailToName || {};
+      const matchedKey = emailToName[emailLower] || Object.keys(edMap).find(k => String(edMap[k]?.email || '').trim().toLowerCase() === emailLower);
+      const matchedRec = matchedKey ? edMap[matchedKey] : null;
+
+      if ((matchedRec && matchedRec.active === false) || (!inAdmins && !matchedRec && claims.cadre !== true)) {
+        window.location.replace('/member/index.html');
+        return;
+      }
+      const allow = Boolean(inAdmins || (matchedRec && matchedRec.canEdit === true) || claims.canEdit === true);
+      applyGroupEditPermissions(allow);
+      setLinks('admin.html');
       initData();
-    } else {
-      db.collection('info').doc('admins').get().then((doc) => {
-        if (doc.exists) {
-          const emails = doc.data().emails || [];
-          if (emails.includes(user.email)) {
-            setLinks('admin.html');
-          } else {
-            setLinks('list.html');
-          }
-        } else {
-          setLinks('list.html');
-        }
-        initData();
-      }).catch((error) => {
-        console.error("Error verifying admin role:", error);
-        setLinks('list.html');
-        initData();
-      });
+    } catch (error) {
+      console.error("Error verifying group role:", error);
+      applyGroupEditPermissions(false);
+      setLinks('admin.html');
+      initData();
     }
   } else {
     window.location.href = '/index.html';
@@ -64,9 +97,12 @@ auth.onAuthStateChanged((user) => {
 
 function signOut() {
   sessionStorage.removeItem('SHUMEI_LEADER_AUTH');
+  sessionStorage.removeItem('SHUMEI_CAN_EDIT');
+  sessionStorage.removeItem('SHUMEI_CADRE_NAME');
   localStorage.removeItem('SHUMEI_LEADER_AUTH');
-  localStorage.setItem('SHUMEI_USER_ROLE', '');
   localStorage.removeItem('SHUMEI_USER_ROLE');
+  localStorage.removeItem('SHUMEI_CAN_EDIT');
+  localStorage.removeItem('SHUMEI_CADRE_NAME');
   auth.signOut().then(() => {
     window.location.href = '/index.html';
   });
@@ -255,7 +291,10 @@ function openLogModal(memberId) {
       }
       
       const btnUp = document.getElementById('btn_up');
-      btnUp.setAttribute('onclick', `saveActivities('${memberId}')`);
+      if (btnUp) {
+        btnUp.classList.toggle('d-none', !canEditGroup);
+        btnUp.setAttribute('onclick', `saveActivities('${memberId}')`);
+      }
     });
 }
 
@@ -275,6 +314,10 @@ function getRadioVal(name) {
 }
 
 function saveActivities(memberId) {
+  if (!canEditGroup) {
+    alert("您的帳號目前為唯讀權限，無法修改活動紀錄。");
+    return;
+  }
   const currentKey = getYearMonthKey();
   const btnUp = document.getElementById('btn_up');
   if (btnUp) {
@@ -321,6 +364,10 @@ function saveActivities(memberId) {
 // 動態管理活動項目 (對應 Firestore info/activity_items)
 // ==========================================
 function openManageActivityModal() {
+  if (!canEditGroup) {
+    alert("您的帳號目前為唯讀權限，無法管理活動項目。");
+    return;
+  }
   renderManageActivityList();
   const modalEl = document.getElementById('manageActivityModal');
   if (modalEl && typeof bootstrap !== 'undefined') {
@@ -344,6 +391,7 @@ function renderManageActivityList() {
 }
 
 async function addNewActivityItem() {
+  if (!canEditGroup) return;
   const input = document.getElementById('newActivityNameInput');
   if (!input) return;
   const newName = input.value.trim();
@@ -375,6 +423,7 @@ async function addNewActivityItem() {
 }
 
 async function removeActivityItem(idx) {
+  if (!canEditGroup) return;
   const targetName = activityItems[idx];
   if (!targetName) return;
   if (!confirm(`確定要從活動登錄清單中移除「${targetName}」嗎？\n（已儲存的歷史紀錄不會被刪除）`)) {

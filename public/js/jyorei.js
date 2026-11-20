@@ -20,109 +20,265 @@ let allMembersCache = [];
 let myLineageMembers = [];
 let debounceTimer = null;
 
-document.addEventListener('DOMContentLoaded', () => {
+function isLeaderUser() {
+  return sessionStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' ||
+         localStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' ||
+         localStorage.getItem('SHUMEI_USER_ROLE') === 'leader';
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getCachedMemberName() {
+  const last = (localStorage.getItem('SHUMEI_LAST_REPORTER_NAME') || '').trim();
+  if (last) return last;
+  try {
+    const raw = localStorage.getItem('SHUMEI_MEMBER_IDENTITY');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.name) return String(parsed.name).trim();
+    }
+  } catch (e) {
+    // ignore JSON parse error
+  }
+  return '';
+}
+
+function applyJyoreiRoleUI() {
+  const isLeader = isLeaderUser();
+  const globalCard = document.getElementById('global-jyorei-stats-card');
+  const lineageBtn = document.getElementById('btn-lineage-universe');
+  const schedulingBtn = document.getElementById('btn-jyorei-scheduling');
+  const personalTitle = document.getElementById('personal-stats-title');
+  const recentTitle = document.getElementById('recent-logs-title');
+
+  if (isLeader) {
+    if (globalCard) globalCard.classList.remove('d-none');
+    if (lineageBtn) lineageBtn.classList.remove('d-none');
+    if (schedulingBtn) schedulingBtn.classList.remove('d-none');
+    if (personalTitle) personalTitle.innerHTML = '<i class="fa-solid fa-chart-line me-1 text-info"></i>個人與靈線累計成就';
+    if (recentTitle) recentTitle.innerText = '全會近期打卡動態';
+  } else {
+    if (globalCard) globalCard.classList.add('d-none');
+    if (lineageBtn) lineageBtn.classList.add('d-none');
+    if (schedulingBtn) schedulingBtn.classList.add('d-none');
+    if (personalTitle) personalTitle.innerHTML = '<i class="fa-solid fa-chart-line me-1 text-info"></i>個人淨靈累計成就';
+    if (recentTitle) recentTitle.innerText = '個人近期打卡紀錄';
+  }
+}
+
+async function ensureJyoreiSignedIn() {
+  if (auth.currentUser) return auth.currentUser;
+  try {
+    const cred = await auth.signInAnonymously();
+    return cred.user;
+  } catch (err) {
+    console.warn("Jyorei anonymous auth warning:", err);
+    return null;
+  }
+}
+
+document.addEventListener('DOMContentLoaded', async () => {
   // 設定今日日期
   const today = new Date().toISOString().split('T')[0];
   document.getElementById('today-date-text').innerText = today;
 
-  // 讀取暫存的姓名
-  const cachedName = localStorage.getItem('SHUMEI_LAST_REPORTER_NAME') || '';
+  // 讀取暫存的姓名 (優先 SHUMEI_LAST_REPORTER_NAME，否則改讀成員身分檔)
+  const cachedName = getCachedMemberName();
   if (cachedName) {
     document.getElementById('reporter-name').value = cachedName;
     currentReporterName = cachedName;
   }
 
+  applyJyoreiRoleUI();
+  await ensureJyoreiSignedIn();
   loadGlobalStats();
   loadAllMembersFromFirestore();
   loadRecentLogs();
 });
 
-// 讀取全會真實打卡統計
+// 讀取打卡統計 (幹部可看全會統計 + 個人統計；一般信徒僅查詢本人 UID 紀錄)
 async function loadGlobalStats() {
+  const isLeader = isLeaderUser();
+  const myName = (currentReporterName || getCachedMemberName() || '').trim();
+
   try {
-    const snap = await db.collection('jyorei_logs').get();
-    let totalPracticed = 0;
-    let totalBelievers = 0;
-    let totalNonBelievers = 0;
-    let myBelieverTotal = 0;
-    let myNonBelieverTotal = 0;
+    const user = await ensureJyoreiSignedIn();
+    const snap = isLeader
+      ? await db.collection('jyorei_logs').get()
+      : (user ? await db.collection('jyorei_logs').where('uid', '==', user.uid).get() : null);
 
-    const myName = currentReporterName || localStorage.getItem('SHUMEI_LAST_REPORTER_NAME') || '';
+    if (snap && !snap.empty) {
+      let totalPracticed = 0;
+      let totalBelievers = 0;
+      let totalNonBelievers = 0;
+      let myBelieverTotal = 0;
+      let myNonBelieverTotal = 0;
+      const myUniqueDates = new Set();
 
-    snap.forEach(doc => {
-      const d = doc.data();
-      const b = parseInt(d.totalBeliever ?? d.selfBeliever ?? 0) || 0;
-      const nb = parseInt(d.totalNonBeliever ?? d.selfNonBeliever ?? 0) || 0;
-      const g = parseInt(d.grandTotal ?? (b + nb)) || (b + nb);
+      snap.forEach(doc => {
+        const d = doc.data();
+        const b = parseInt(d.totalBeliever ?? d.selfBeliever ?? 0) || 0;
+        const nb = parseInt(d.totalNonBeliever ?? d.selfNonBeliever ?? 0) || 0;
+        const g = parseInt(d.grandTotal ?? (b + nb)) || (b + nb);
 
-      totalPracticed += g;
-      totalBelievers += b;
-      totalNonBelievers += nb;
+        totalPracticed += g;
+        totalBelievers += b;
+        totalNonBelievers += nb;
 
-      if (myName && d.reporter === myName) {
-        myBelieverTotal += b;
-        myNonBelieverTotal += nb;
+        const isMine = isLeader
+          ? (myName && (d.reporter || '').trim() === myName)
+          : (!myName || (d.reporter || '').trim() === myName || (user && d.uid === user.uid));
+        if (isMine) {
+          myBelieverTotal += b;
+          myNonBelieverTotal += nb;
+          if (d.date) myUniqueDates.add(d.date);
+        }
+      });
+
+      if (isLeader) {
+        const counterEl = document.getElementById('global-counter');
+        if (counterEl) counterEl.innerText = totalPracticed.toLocaleString();
+
+        const logsCountEl = document.getElementById('global-logs-count');
+        if (logsCountEl) logsCountEl.innerText = `${snap.size} 筆紀錄`;
+
+        const gBelieversEl = document.getElementById('stat-global-believers');
+        if (gBelieversEl) gBelieversEl.innerText = totalBelievers.toLocaleString();
+
+        const gNonBelieversEl = document.getElementById('stat-global-non-believers');
+        if (gNonBelieversEl) gNonBelieversEl.innerText = totalNonBelievers.toLocaleString();
+
+        const updatedTimeEl = document.getElementById('jyorei-updated-time');
+        if (updatedTimeEl) {
+          const now = new Date();
+          updatedTimeEl.innerText = `更新於 ${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+        }
       }
-    });
 
+      // 個人成就卡片
+      const myBelieverEl = document.getElementById('stat-believer-total');
+      if (myBelieverEl) myBelieverEl.innerText = myBelieverTotal;
+
+      const myNonBelieverEl = document.getElementById('stat-non-believer-total');
+      if (myNonBelieverEl) myNonBelieverEl.innerText = myNonBelieverTotal;
+
+      const streakEl = document.getElementById('stat-streak');
+      if (streakEl) streakEl.innerText = `${myUniqueDates.size} 天`;
+      return;
+    }
+  } catch (err) {
+    console.warn("Could not load jyorei stats from Firestore, fallback to local:", err);
+  }
+
+  // 本地快取備援方案 (離線或 Firestore 尚未連線時)
+  const localAdded = parseInt(localStorage.getItem('SHUMEI_JYOREI_ADDED_COUNT') || '0');
+  const history = JSON.parse(localStorage.getItem('SHUMEI_JYOREI_HISTORY') || '[]');
+  const myBeliever = parseInt(localStorage.getItem('SHUMEI_MY_JYOREI_BELIEVER_TOTAL') || '0');
+  const myNonBeliever = parseInt(localStorage.getItem('SHUMEI_MY_JYOREI_NON_BELIEVER_TOTAL') || '0');
+
+  if (isLeader) {
     const counterEl = document.getElementById('global-counter');
-    if (counterEl) counterEl.innerText = totalPracticed.toLocaleString();
+    if (counterEl) counterEl.innerText = localAdded.toLocaleString();
 
     const logsCountEl = document.getElementById('global-logs-count');
-    if (logsCountEl) logsCountEl.innerText = `${snap.size} 筆紀錄`;
+    if (logsCountEl) logsCountEl.innerText = `${history.length} 筆紀錄`;
 
     const gBelieversEl = document.getElementById('stat-global-believers');
-    if (gBelieversEl) gBelieversEl.innerText = totalBelievers.toLocaleString();
+    if (gBelieversEl) gBelieversEl.innerText = myBeliever.toLocaleString();
 
     const gNonBelieversEl = document.getElementById('stat-global-non-believers');
-    if (gNonBelieversEl) gNonBelieversEl.innerText = totalNonBelievers.toLocaleString();
+    if (gNonBelieversEl) gNonBelieversEl.innerText = myNonBeliever.toLocaleString();
 
     const updatedTimeEl = document.getElementById('jyorei-updated-time');
     if (updatedTimeEl) {
       const now = new Date();
       updatedTimeEl.innerText = `更新於 ${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
     }
-
-    // 個人成就卡片
-    const myBelieverEl = document.getElementById('stat-believer-total');
-    if (myBelieverEl) myBelieverEl.innerText = myBelieverTotal;
-
-    const myNonBelieverEl = document.getElementById('stat-non-believer-total');
-    if (myNonBelieverEl) myNonBelieverEl.innerText = myNonBelieverTotal;
-
-  } catch (err) {
-    console.warn("Could not load jyorei stats from Firestore:", err);
   }
+
+  const myBelieverEl = document.getElementById('stat-believer-total');
+  if (myBelieverEl) myBelieverEl.innerText = myBeliever;
+
+  const myNonBelieverEl = document.getElementById('stat-non-believer-total');
+  if (myNonBelieverEl) myNonBelieverEl.innerText = myNonBeliever;
+
+  const localDates = new Set(history.filter(h => !myName || (h.reporter || '').trim() === myName).map(h => h.date).filter(Boolean));
+  const streakEl = document.getElementById('stat-streak');
+  if (streakEl) streakEl.innerText = `${localDates.size} 天`;
 }
 
-// 載入所有名冊成員
-function loadAllMembersFromFirestore() {
-  db.collection('member').get().then(snapshot => {
+// 載入所有名冊成員 (非幹部優先讀取零個資公開名冊 info/member_directory)
+async function loadAllMembersFromFirestore() {
+  try {
+    await ensureJyoreiSignedIn();
     allMembersCache = [];
-    snapshot.forEach(doc => {
-      const d = doc.data();
-      allMembersCache.push({
-        id: doc.id,
-        name: d.name || '',
-        guide: d.guide ? (Array.isArray(d.guide) ? d.guide : [d.guide]) : [],
-        leader: d.leader || '青年部',
-        phone: d.phone || d.tel || ''
-      });
-    });
+
+    if (!isLeaderUser()) {
+      const dirDoc = await db.collection('info').doc('member_directory').get().catch(() => null);
+      if (dirDoc && dirDoc.exists && Array.isArray(dirDoc.data().members) && dirDoc.data().members.length > 0) {
+        dirDoc.data().members.forEach(d => {
+          allMembersCache.push({
+            id: d.id || '',
+            name: d.name || '',
+            guide: d.guide ? (Array.isArray(d.guide) ? d.guide : [d.guide]) : [],
+            leader: d.leader || '青年部',
+            phone: ''
+          });
+        });
+      }
+    }
+
+    if (allMembersCache.length === 0) {
+      const snapshot = await db.collection('member').get().catch(() => null);
+      if (snapshot) {
+        snapshot.forEach(doc => {
+          const d = doc.data();
+          allMembersCache.push({
+            id: doc.id,
+            name: d.name || '',
+            guide: d.guide ? (Array.isArray(d.guide) ? d.guide : [d.guide]) : [],
+            leader: d.leader || '青年部',
+            phone: d.phone || d.tel || ''
+          });
+        });
+      }
+    }
+
+    if (allMembersCache.length === 0) {
+      const dirDoc = await db.collection('info').doc('member_directory').get().catch(() => null);
+      if (dirDoc && dirDoc.exists && Array.isArray(dirDoc.data().members)) {
+        dirDoc.data().members.forEach(d => {
+          allMembersCache.push({
+            id: d.id || '',
+            name: d.name || '',
+            guide: d.guide ? (Array.isArray(d.guide) ? d.guide : [d.guide]) : [],
+            leader: d.leader || '青年部',
+            phone: ''
+          });
+        });
+      }
+    }
 
     console.log(`[Jyorei] 成功載入成員庫：${allMembersCache.length} 人`);
     const initialName = document.getElementById('reporter-name').value.trim();
     if (initialName) {
       fetchMyLineage(initialName);
     }
-  }).catch(err => {
+  } catch (err) {
     console.warn("載入名冊失敗:", err);
     allMembersCache = [];
     const initialName = document.getElementById('reporter-name').value.trim();
     if (initialName) {
       fetchMyLineage(initialName);
     }
-  });
+  }
 }
 
 function debounceFetchLineage() {
@@ -139,6 +295,8 @@ function confirmReporterName() {
   currentReporterName = name;
   localStorage.setItem('SHUMEI_LAST_REPORTER_NAME', name);
   fetchMyLineage(name);
+  loadGlobalStats();
+  loadRecentLogs();
 }
 
 // 查詢並展開我底下的靈線成員
@@ -167,18 +325,20 @@ function renderLineageMembers() {
     return;
   }
 
+  const showPhone = isLeaderUser();
   let html = `<div class="d-flex flex-column gap-2">`;
   myLineageMembers.forEach((m, idx) => {
+    const phoneHtml = showPhone
+      ? `<small class="text-muted" style="font-size: 11px;"><i class="fa-solid fa-phone me-1"></i>${escapeHtml(m.phone || '無電話')}</small>`
+      : '';
     html += `
       <div class="lineage-row d-flex flex-wrap justify-content-between align-items-center gap-2">
         <div>
           <div class="d-flex align-items-center gap-2">
-            <strong class="text-white">${m.name}</strong>
-            <span class="badge bg-secondary" style="font-size: 10px;">${m.leader || '青年部'}</span>
+            <strong class="text-white">${escapeHtml(m.name)}</strong>
+            <span class="badge bg-secondary" style="font-size: 10px;">${escapeHtml(m.leader || '青年部')}</span>
           </div>
-          <small class="text-muted" style="font-size: 11px;">
-            <i class="fa-solid fa-phone me-1"></i>${m.phone || '無電話'}
-          </small>
+          ${phoneHtml}
         </div>
 
         <div class="d-flex flex-wrap align-items-center gap-3">
@@ -285,10 +445,17 @@ async function submitJyoreiRecord() {
     return;
   }
 
+  const currentUser = await ensureJyoreiSignedIn();
+  const dateText = document.getElementById('today-date-text').innerText;
+  const matchedMember = allMembersCache.find(m => (m.name || '').trim() === reporter);
+
   const record = {
     id: 'jyr_' + Date.now(),
-    date: document.getElementById('today-date-text').innerText,
+    date: dateText,
+    month: (dateText || '').slice(0, 7),
     reporter: reporter,
+    memberId: matchedMember ? (matchedMember.id || '') : '',
+    uid: currentUser ? currentUser.uid : null,
     selfBeliever: selfBeliever,
     selfNonBeliever: selfNonBeliever,
     selfTotal: selfBeliever + selfNonBeliever,
@@ -301,6 +468,23 @@ async function submitJyoreiRecord() {
     lineageDetails: lineageDetails,
     timestamp: firebase.firestore ? firebase.firestore.FieldValue.serverTimestamp() : new Date()
   };
+
+  currentReporterName = reporter;
+  localStorage.setItem('SHUMEI_LAST_REPORTER_NAME', reporter);
+
+  // 本地快取與個人成就累計
+  const prevAdded = parseInt(localStorage.getItem('SHUMEI_JYOREI_ADDED_COUNT') || '0');
+  localStorage.setItem('SHUMEI_JYOREI_ADDED_COUNT', prevAdded + grandTotal);
+
+  const prevBeliever = parseInt(localStorage.getItem('SHUMEI_MY_JYOREI_BELIEVER_TOTAL') || '0');
+  localStorage.setItem('SHUMEI_MY_JYOREI_BELIEVER_TOTAL', prevBeliever + totalBeliever);
+
+  const prevNonBeliever = parseInt(localStorage.getItem('SHUMEI_MY_JYOREI_NON_BELIEVER_TOTAL') || '0');
+  localStorage.setItem('SHUMEI_MY_JYOREI_NON_BELIEVER_TOTAL', prevNonBeliever + totalNonBeliever);
+
+  const history = JSON.parse(localStorage.getItem('SHUMEI_JYOREI_HISTORY') || '[]');
+  history.unshift(record);
+  localStorage.setItem('SHUMEI_JYOREI_HISTORY', JSON.stringify(history.slice(0, 15)));
 
   // 寫入 Firestore
   try {
@@ -323,53 +507,76 @@ async function submitJyoreiRecord() {
   alert(`🎉 感謝您的誠心實踐！\n本次打卡共記錄：信徒 ${totalBeliever} 人次、未信徒 ${totalNonBeliever} 人次（總計 ${grandTotal} 人次），已真實記錄於資料庫！`);
 }
 
-// 載入近期紀錄 (直接讀取 Firestore jyorei_logs)
+// 載入近期紀錄 (幹部看全會近期動態；一般信徒僅查詢本人 UID 紀錄，絕不曝光他人紀錄)
 async function loadRecentLogs() {
   const container = document.getElementById('recent-logs');
   if (!container) return;
 
-  try {
-    const snap = await db.collection('jyorei_logs').get();
-    if (snap.empty) {
-      container.innerHTML = `
-        <div class="text-center py-3 text-muted small">尚無打卡紀錄，完成首次打卡即可在此看見動態！</div>
-      `;
-      return;
-    }
+  const isLeader = isLeaderUser();
+  const myName = (currentReporterName || getCachedMemberName() || '').trim();
 
-    const logs = [];
-    snap.forEach(doc => logs.push({ id: doc.id, ...doc.data() }));
-
-    // 依時間倒序排列
-    logs.sort((a, b) => {
-      const tA = a.timestamp?.seconds || 0;
-      const tB = b.timestamp?.seconds || 0;
-      if (tA !== tB) return tB - tA;
-      return (b.date || '').localeCompare(a.date || '');
-    });
-
-    const recent = logs.slice(0, 15);
-    let html = '';
-    recent.forEach(h => {
-      const detailText = h.lineageDetails && h.lineageDetails.length > 0 
-        ? `(含靈線夥伴: ${h.lineageDetails.map(d => `${d.name} [信:${d.believer}/未:${d.nonBeliever}]`).join(', ')})`
-        : '';
-
-      html += `
-        <div class="list-group-item bg-dark text-light border-secondary small d-flex flex-wrap justify-content-between align-items-center py-2">
-          <div>
-            <span class="badge bg-warning text-dark me-2">${h.date || '今日'}</span>
-            <strong class="text-white">${h.reporter || '成員'}</strong>
-            <span class="text-muted ms-2">信徒 <strong>${h.totalBeliever || (h.selfBeliever || 0)}</strong> 人・未信徒 <strong>${h.totalNonBeliever || (h.selfNonBeliever || 0)}</strong> 人</span>
-            <div class="text-info" style="font-size: 11px;">${detailText}</div>
-          </div>
-          <span class="badge bg-success font-weight-bold ms-auto" style="font-size: 12px;">+${h.grandTotal || (h.totalBeliever + h.totalNonBeliever) || 1} 人次</span>
-        </div>
-      `;
-    });
-    container.innerHTML = html;
-  } catch (err) {
-    console.warn("Could not load recent logs from Firestore:", err);
-    container.innerHTML = `<div class="text-center py-3 text-muted small">暫時無法讀取近期紀錄。</div>`;
+  if (!isLeader && !myName) {
+    container.innerHTML = `
+      <div class="text-center py-3 text-muted small">請在右側輸入您的姓名以查看個人打卡紀錄！</div>
+    `;
+    return;
   }
+
+  let logs = [];
+
+  try {
+    const user = await ensureJyoreiSignedIn();
+    const snap = isLeader
+      ? await db.collection('jyorei_logs').get()
+      : (user ? await db.collection('jyorei_logs').where('uid', '==', user.uid).get() : null);
+    if (snap && !snap.empty) {
+      snap.forEach(doc => logs.push({ id: doc.id, ...doc.data() }));
+    }
+  } catch (err) {
+    console.warn("Could not load recent logs from Firestore, fallback to local:", err);
+  }
+
+  if (logs.length === 0) {
+    logs = JSON.parse(localStorage.getItem('SHUMEI_JYOREI_HISTORY') || '[]');
+  }
+
+  if (!isLeader && myName) {
+    logs = logs.filter(h => (h.reporter || '').trim() === myName || (auth.currentUser && h.uid === auth.currentUser.uid));
+  }
+
+  if (logs.length === 0) {
+    container.innerHTML = `
+      <div class="text-center py-3 text-muted small">${isLeader ? '尚無打卡紀錄，完成首次打卡即可在此看見動態！' : '尚無您的個人打卡紀錄，完成右側打卡即可在此看見動態！'}</div>
+    `;
+    return;
+  }
+
+  // 依時間倒序排列
+  logs.sort((a, b) => {
+    const tA = a.timestamp?.seconds || 0;
+    const tB = b.timestamp?.seconds || 0;
+    if (tA !== tB) return tB - tA;
+    return (b.date || '').localeCompare(a.date || '');
+  });
+
+  const recent = logs.slice(0, 15);
+  let html = '';
+  recent.forEach(h => {
+    const detailText = h.lineageDetails && h.lineageDetails.length > 0 
+      ? `(含靈線夥伴: ${h.lineageDetails.map(d => `${d.name} [信:${d.believer}/未:${d.nonBeliever}]`).join(', ')})`
+      : '';
+
+    html += `
+      <div class="list-group-item bg-dark text-light border-secondary small d-flex flex-wrap justify-content-between align-items-center py-2">
+        <div>
+          <span class="badge bg-warning text-dark me-2">${h.date || '今日'}</span>
+          <strong class="text-white">${h.reporter || '成員'}</strong>
+          <span class="text-muted ms-2">信徒 <strong>${h.totalBeliever || (h.selfBeliever || 0)}</strong> 人・未信徒 <strong>${h.totalNonBeliever || (h.selfNonBeliever || 0)}</strong> 人</span>
+          <div class="text-info" style="font-size: 11px;">${detailText}</div>
+        </div>
+        <span class="badge bg-success font-weight-bold ms-auto" style="font-size: 12px;">+${h.grandTotal || (h.totalBeliever + h.totalNonBeliever) || 1} 人次</span>
+      </div>
+    `;
+  });
+  container.innerHTML = html;
 }

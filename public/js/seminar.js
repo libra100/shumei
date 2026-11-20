@@ -8,6 +8,7 @@ const db = firebase.firestore();
 const auth = firebase.auth();
 
 let isAdmin = false;
+let isCadreUser = false;
 let allMembers = [];
 let allSeminars = [];
 let currentEditId = null; // null = create mode, string = edit mode
@@ -17,52 +18,101 @@ db.enablePersistence().catch((err) => {
   console.warn("Firestore persistence failed:", err.code);
 });
 
-auth.onAuthStateChanged((user) => {
+async function resolveSeminarRole(user) {
+  const uid = user ? (user.uid || '') : '';
+  const isLeaderFlag = sessionStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' ||
+                       localStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' ||
+                       localStorage.getItem('SHUMEI_USER_ROLE') === 'leader';
+
+  if (uid.startsWith('farm_staff_')) {
+    return { isCadre: false, canEdit: false };
+  }
+
+  let claims = {};
+  try {
+    const tokenRes = await user.getIdTokenResult();
+    claims = tokenRes.claims || {};
+  } catch (_) {}
+
+  if (claims.cadre === true) {
+    return { isCadre: true, canEdit: claims.canEdit === true };
+  }
+
+  if (user.isAnonymous || (!user.email && uid.startsWith('cadre_pwd_'))) {
+    if (!isLeaderFlag) return { isCadre: false, canEdit: false };
+    const storedCanEdit = sessionStorage.getItem('SHUMEI_CAN_EDIT') ?? localStorage.getItem('SHUMEI_CAN_EDIT');
+    return { isCadre: true, canEdit: storedCanEdit !== 'false' };
+  }
+
+  if (user.email) {
+    const emailLower = user.email.trim().toLowerCase();
+    try {
+      const [adminsDoc, editorsDoc] = await Promise.all([
+        db.collection('info').doc('admins').get().catch(() => null),
+        db.collection('info').doc('editors').get().catch(() => null)
+      ]);
+      const adminsEmails = (adminsDoc && adminsDoc.exists && Array.isArray(adminsDoc.data().emails))
+        ? adminsDoc.data().emails.map(e => String(e || '').trim().toLowerCase())
+        : [];
+      const inAdmins = adminsEmails.includes(emailLower);
+
+      const editorsData = (editorsDoc && editorsDoc.exists) ? (editorsDoc.data() || {}) : {};
+      const editorsMap = editorsData.editors || {};
+      const emailToName = editorsData.emailToName || {};
+      let matchedRec = emailToName[emailLower] ? editorsMap[emailToName[emailLower]] : null;
+      if (!matchedRec) {
+        for (const rec of Object.values(editorsMap)) {
+          if (rec && String(rec.email || '').trim().toLowerCase() === emailLower) {
+            matchedRec = rec;
+            break;
+          }
+        }
+      }
+
+      if (matchedRec && matchedRec.active === false) {
+        return { isCadre: false, canEdit: false };
+      }
+      if (inAdmins || (matchedRec && matchedRec.active !== false)) {
+        return {
+          isCadre: true,
+          canEdit: Boolean(inAdmins || (matchedRec && matchedRec.canEdit === true))
+        };
+      }
+    } catch (error) {
+      console.error("Error verifying admin role:", error);
+    }
+  }
+
+  return { isCadre: false, canEdit: false };
+}
+
+auth.onAuthStateChanged(async (user) => {
   if (user) {
     console.log("已登入 UID:", user.uid);
-    const isLeader = sessionStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' || 
-                     localStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' || 
-                     localStorage.getItem('SHUMEI_USER_ROLE') === 'leader';
-    if (user.isAnonymous) {
-      if (isLeader) {
-        isAdmin = true;
-        setLinks('admin.html');
-      } else {
-        isAdmin = false;
-        setLinks('list.html');
-      }
-      initData();
-    } else {
-      db.collection('info').doc('admins').get().then((doc) => {
-        if (doc.exists) {
-          const emails = doc.data().emails || [];
-          if (emails.includes(user.email)) {
-            isAdmin = true;
-            setLinks('admin.html');
-          } else {
-            isAdmin = false;
-            setLinks('list.html');
-          }
-        } else {
-          isAdmin = false;
-          setLinks('list.html');
-        }
-        initData();
-      }).catch((error) => {
-        console.error("Error verifying admin role:", error);
-        isAdmin = false;
-        setLinks('list.html');
-        initData();
-      });
-    }
+    const role = await resolveSeminarRole(user);
+    isCadreUser = role.isCadre;
+    isAdmin = role.canEdit;
+    setLinks('admin.html');
+    initData();
   } else {
-    window.location.href = '/index.html';
+    // 開放從 LINE 連結直接進入座談會紀錄：自動執行一般信徒匿名登入並保留查詢參數
+    if (!localStorage.getItem('SHUMEI_USER_ROLE')) {
+      localStorage.setItem('SHUMEI_USER_ROLE', 'member');
+    }
+    auth.signInAnonymously().catch((err) => {
+      console.error("匿名登入失敗:", err);
+      window.location.href = '/index.html';
+    });
   }
 });
 
 function signOut() {
   sessionStorage.removeItem('SHUMEI_LEADER_AUTH');
+  sessionStorage.removeItem('SHUMEI_CAN_EDIT');
+  sessionStorage.removeItem('SHUMEI_CADRE_NAME');
   localStorage.removeItem('SHUMEI_LEADER_AUTH');
+  localStorage.removeItem('SHUMEI_CAN_EDIT');
+  localStorage.removeItem('SHUMEI_CADRE_NAME');
   localStorage.removeItem('SHUMEI_USER_ROLE');
   auth.signOut().then(() => {
     window.location.href = '/index.html';
@@ -77,47 +127,73 @@ function setLinks(listPage) {
 }
 
 function initData() {
-  loadMembers();
+  loadMembers(!isCadreUser);
   loadSeminars();
 }
 
-function loadMembers() {
-  db.collection('member')
-    .get()
-    .then((querySnapshot) => {
-      allMembers = [];
-      const leaderSet = new Set();
-      
-      querySnapshot.forEach((doc) => {
-        const d = doc.data();
-        const leader = d.leader || '未分組';
-        leaderSet.add(leader);
-        allMembers.push({
-          id: doc.id,
-          name: d.name || '未命名',
-          leader: leader
+async function loadMembers(preferDirectory = false) {
+  try {
+    let rawList = [];
+    if (preferDirectory) {
+      const dirDoc = await db.collection('info').doc('member_directory').get().catch(() => null);
+      if (dirDoc && dirDoc.exists && Array.isArray(dirDoc.data().members) && dirDoc.data().members.length > 0) {
+        rawList = dirDoc.data().members;
+      }
+    }
+
+    if (rawList.length === 0) {
+      const querySnapshot = await db.collection('member').get().catch(() => null);
+      if (querySnapshot) {
+        querySnapshot.forEach((doc) => {
+          const d = doc.data();
+          rawList.push({
+            id: doc.id,
+            name: d.name || '未命名',
+            leader: d.leader || '未分組'
+          });
         });
+      }
+    }
+
+    if (rawList.length === 0 && !preferDirectory) {
+      const dirDoc = await db.collection('info').doc('member_directory').get().catch(() => null);
+      if (dirDoc && dirDoc.exists && Array.isArray(dirDoc.data().members)) {
+        rawList = dirDoc.data().members;
+      }
+    }
+
+    allMembers = [];
+    const leaderSet = new Set();
+    rawList.forEach((d) => {
+      const leader = d.leader || '未分組';
+      leaderSet.add(leader);
+      allMembers.push({
+        id: d.id || '',
+        name: d.name || '未命名',
+        leader: leader
       });
-      
-      // Sort
-      const allLeaders = Array.from(leaderSet).sort((a, b) => a.localeCompare(b, 'zh-Hant'));
-      allMembers.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
-      
-      // Populate leader dropdown
-      const leaderSelect = document.getElementById('sem_leader');
-      leaderSelect.innerHTML = '<option value="" disabled selected>請選擇組長</option><option value="all">顯示所有成員</option>';
-      allLeaders.forEach(l => {
-        const opt = document.createElement('option');
-        opt.value = l;
-        opt.innerText = l;
-        leaderSelect.appendChild(opt);
-      });
-      
-      // Member dropdown remains empty until leader is chosen
-      const memberSelect = document.getElementById('sem_member');
-      memberSelect.innerHTML = '<option value="" disabled selected>請先選擇上方組長</option>';
-    })
-    .catch((err) => console.error("Error loading members:", err));
+    });
+
+    // Sort
+    const allLeaders = Array.from(leaderSet).sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+    allMembers.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
+
+    // Populate leader dropdown
+    const leaderSelect = document.getElementById('sem_leader');
+    leaderSelect.innerHTML = '<option value="" disabled selected>請選擇組長</option><option value="all">顯示所有成員</option>';
+    allLeaders.forEach(l => {
+      const opt = document.createElement('option');
+      opt.value = l;
+      opt.innerText = l;
+      leaderSelect.appendChild(opt);
+    });
+
+    // Member dropdown remains empty until leader is chosen
+    const memberSelect = document.getElementById('sem_member');
+    memberSelect.innerHTML = '<option value="" disabled selected>請先選擇上方組長</option>';
+  } catch (err) {
+    console.error("Error loading members:", err);
+  }
 }
 
 function handleMemberTypeChange() {
@@ -194,7 +270,7 @@ function loadSeminars() {
       const urlParams = new URLSearchParams(window.location.search);
       const qParam = urlParams.get('q') || urlParams.get('search');
       if (qParam) {
-        const searchInput = document.getElementById('search-input');
+        const searchInput = document.getElementById('search-seminar');
         if (searchInput) searchInput.value = qParam;
         searchSeminars(qParam);
       }
@@ -228,12 +304,13 @@ function renderSeminars(seminars) {
     item.classList.add('timeline-item', 'stagger-item');
     item.style.animationDelay = (index * 50) + 'ms';
     
-    // Check if edit/delete buttons should be shown
-    const editBtn = `
+    // Check if edit/delete buttons should be shown (幹部可編輯/刪除全部，一般信徒僅可編輯自己建立的紀錄)
+    const canEdit = isAdmin || (sem.createdByUid && auth.currentUser && sem.createdByUid === auth.currentUser.uid);
+    const editBtn = canEdit ? `
       <button class="btn btn-sm btn-outline-warning interactive" onclick="editSeminar('${sem.id}')" style="padding: 4px 8px; font-size: 12px; border-radius: 6px;">
         ✏️ 編輯
       </button>
-    `;
+    ` : '';
     const deleteBtn = isAdmin ? `
       <button class="btn btn-sm btn-outline-danger interactive" onclick="deleteSeminar('${sem.id}')" style="padding: 4px 8px; font-size: 12px; border-radius: 6px;">
         刪除
@@ -429,7 +506,12 @@ function submitSeminar(event) {
 
   const promise = isEditing
     ? db.collection('seminars').doc(currentEditId).update({ ...payload, updatedAt: firebase.firestore.FieldValue.serverTimestamp() })
-    : db.collection('seminars').add({ ...payload, source: 'web', createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+    : db.collection('seminars').add({
+        ...payload,
+        source: 'web',
+        createdByUid: auth.currentUser ? auth.currentUser.uid : '',
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
 
   promise.then(() => {
     alert(isEditing ? "編輯成功！" : "座談會紀錄登錄成功！");
@@ -451,6 +533,8 @@ function submitSeminar(event) {
 function editSeminar(id) {
   const sem = allSeminars.find(s => s.id === id);
   if (!sem) return;
+  const canEdit = isAdmin || (sem.createdByUid && auth.currentUser && sem.createdByUid === auth.currentUser.uid);
+  if (!canEdit) return;
 
   currentEditId = id;
 
@@ -501,6 +585,7 @@ function editSeminar(id) {
 
 
 function deleteSeminar(id) {
+  if (!isAdmin) return;
   if (confirm("確認要刪除此筆座談會紀錄嗎？此動作無法復原。")) {
     db.collection('seminars')
       .doc(id)

@@ -48,6 +48,11 @@ function initFirebase() {
 
   shumeiDb = shumeiApp.firestore();
   ganttDb = ganttApp.firestore();
+
+  // 確保獨立平板模式具備匿名登入權限以順利讀取 Firestore
+  if (shumeiApp.auth && !shumeiApp.auth().currentUser) {
+    shumeiApp.auth().signInAnonymously().catch(() => {});
+  }
 }
 
 // 2. 狀態資料
@@ -72,12 +77,9 @@ function getTodayStr() {
   return `${y}-${m}-${day}`;
 }
 
-// 3. 認證檢查 (已登入幹部自動解鎖，未登入者密碼 1223)
+// 3. 認證檢查 (現場獨立 PIN 碼 1223 解鎖，不與其他後台權限連動)
 function checkAuthentication() {
-  const isLeader = sessionStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' || 
-                   localStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' || 
-                   localStorage.getItem('SHUMEI_USER_ROLE') === 'leader';
-  const isAuth = sessionStorage.getItem("shumei_front_auth") === "true" || isLeader;
+  const isAuth = sessionStorage.getItem("shumei_front_auth") === "true";
   const authModal = document.getElementById("auth-layer");
   const mainApp = document.getElementById("front-app");
 
@@ -131,16 +133,31 @@ function subscribeData() {
     console.error("Leaders subscription error:", err);
   });
 
-  // 2. 監聽成員資料
-  shumeiDb.collection("member").onSnapshot((snapshot) => {
-    const mems = [];
-    snapshot.forEach((doc) => {
-      mems.push({ id: doc.id, ...doc.data() });
-    });
-    state.members = mems;
-    if (state.step === "name") renderNameStep();
+  // 2. 優先監聽零個資公開名冊 info/member_directory，若尚未建立則降級監聽 member
+  shumeiDb.collection("info").doc("member_directory").onSnapshot((docSnap) => {
+    if (docSnap.exists && Array.isArray(docSnap.data().members) && docSnap.data().members.length > 0) {
+      state.members = docSnap.data().members.map(m => ({
+        id: m.id || "",
+        name: m.name || "",
+        leader: m.leader || "",
+        part: m.part || "",
+        guide: m.guide || []
+      }));
+      if (state.step === "name") renderNameStep();
+    } else {
+      shumeiDb.collection("member").get().then((snapshot) => {
+        const mems = [];
+        snapshot.forEach((doc) => {
+          mems.push({ id: doc.id, ...doc.data() });
+        });
+        state.members = mems;
+        if (state.step === "name") renderNameStep();
+      }).catch((err) => {
+        console.warn("Members fallback read warning:", err);
+      });
+    }
   }, (err) => {
-    console.error("Members subscription error:", err);
+    console.warn("Member directory subscription error:", err);
   });
 
   // 3. 監聽 GanttCraft 標籤與指派紀錄
@@ -436,23 +453,18 @@ function resetFlow() {
   setStep("group");
 }
 
-// 9. 登出系統
-function handleSignOut() {
-  if (typeof firebase !== "undefined" && firebase.auth) {
-    firebase.auth().signOut().then(() => {
-      window.location.href = "/";
-    }).catch(() => {
-      window.location.href = "/";
-    });
-  } else {
-    window.location.href = "/";
-  }
-}
-
 // 初始化啟動
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
   initFirebase();
   checkAuthentication();
+  try {
+    const shumeiAuth = shumeiApp.auth();
+    if (!shumeiAuth.currentUser) {
+      await shumeiAuth.signInAnonymously();
+    }
+  } catch (err) {
+    console.warn("Front anonymous auth warning:", err);
+  }
   subscribeData();
   setStep("group");
 });

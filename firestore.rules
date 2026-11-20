@@ -1,0 +1,984 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures in
+// Cloud Firestore (project: shumei-2025):
+//
+// 1. Document: info/set
+//    Fields: pass (string, <= 128), login (bool), write (bool), updatedAt (timestamp)
+//    Access: isEditableAdmin() read/write
+//
+// 2. Document: info/farm_auth
+//    Fields: pass (string)
+//    Access: Cloud Functions Admin SDK only (client read/write denied)
+//
+// 3. Document: info/admins
+//    Fields: emails (list<string>, <= 200), updatedAt (timestamp)
+//    Access: isCadre() read, isEditableAdmin() write
+//
+// 4. Document: info/editors
+//    Fields: editorList (list, <= 300), webAdminEmails (list, <= 200),
+//            editors (map, <= 300), lineUserIdToName (map, <= 300),
+//            emailToName (map, <= 300), updatedAt (timestamp)
+//    Access: isCadre() read, isEditableAdmin() write
+//
+// 5. Document: info/cadre_config
+//    Fields: roles (list<string>, 1..100), groups (list<string>, 1..100), updatedAt (timestamp)
+//    Access: isCadre() read, isEditableAdmin() write
+//
+// 6. Document: info/org
+//    Fields: part (list<string>, <= 100), updatedAt (timestamp)
+//    Access: isCadre() read, isEditableAdmin() write
+//
+// 7. Document: info/member_directory
+//    Fields: members (list<map>, <= 2000), count (int, 0..2000), updatedAt (timestamp)
+//    Access: isSignedIn() read, isEditableAdmin() write
+//
+// 8. Document: info/youth
+//    Fields: leader (list<string>, <= 200), updatedAt (timestamp)
+//    Access: isSignedIn() read, isEditableAdmin() write
+//
+// 9. Document: info/recruitment_jobs
+//    Fields: jobs (list<map>, <= 100), updatedBy (string, <= 200), updatedAt (timestamp)
+//    Access: isSignedIn() read, isEditableAdmin() write
+//
+// 10. Document: info/training_current
+//     Fields: config (map, <= 50), schedule (list, <= 100), updatedAt (timestamp)
+//     Access: isSignedIn() read, isEditableAdmin() write
+//
+// 11. Document: info/activity_items
+//     Fields: items (list<string>, <= 100), description (string, <= 500), updatedAt (timestamp)
+//     Access: isSignedIn() read, isEditableAdmin() write
+//
+// 12. Collection: member/{docId} (Contains Member PII)
+//     Fields: name (string, required, 1..100), guide (list, <= 20), sewajin (string, <= 100),
+//             adress (string, <= 300), tel (string, <= 50), phone (string, <= 50),
+//             born (string, <= 32), leader (string, <= 100), note (string, <= 2000),
+//             post (string, <= 100), connect (bool), part (string, <= 100),
+//             activities (map, <= 120), createdBy (string, <= 200), lastEditor (string, <= 200),
+//             source (string, <= 50), createdAt (timestamp, immutable), updatedAt (timestamp)
+//     Access: isCadre() read, isEditableAdmin() create/update/delete
+//
+// 13. Collection: seminars/{docId}
+//     Fields: memberId (string, <= 100), memberName (string, required, 1..100),
+//             date (string, required, 1..32), time (string, <= 32), location (string, <= 200),
+//             feelings (string, <= 5000), goals (string, <= 5000), attendees (string, <= 1000),
+//             rawText (string, <= 10000), source (string, <= 50, immutable),
+//             createdByUid (string, <= 128, immutable), createdAt (timestamp, immutable),
+//             updatedAt (timestamp); LINE-created docs may have userId, reporterName, lineDisplayName
+//     Access: isSignedIn() read/create (own createdByUid); owner or isEditableAdmin() update; isEditableAdmin() delete
+//
+// 14. Collection: jyorei_logs/{docId}
+//     Fields: id (string, <= 128), date (string, required, 1..32), month (string, <= 16),
+//             reporter (string, required, 1..100), memberId (string, <= 128),
+//             uid (string, <= 128, immutable), selfBeliever (int), selfNonBeliever (int),
+//             selfTotal (int), lineageMembersCount (int), lineageBelieverSum (int),
+//             lineageNonBelieverSum (int), totalBeliever (int), totalNonBeliever (int),
+//             grandTotal (int, required, 0..100000), lineageDetails (list, <= 200),
+//             targetNames (list, <= 100), source (string, <= 50), lineUserId (string, <= 128),
+//             timestamp (timestamp)
+//     Access: isCadre() or owner read; isSignedIn() create (own uid); isEditableAdmin() update/delete
+//
+// 15. Collections: activities_events/{eventId}, events/{eventId}
+//     Fields: id (string, <= 128), title (string, required, 1..200), category (string, <= 100),
+//             startTime (timestamp|string, <= 64), capacity (int, 0..100000),
+//             registeredCount (int, 0..100000), location (string, <= 300), fee (string, <= 200),
+//             desc (string, <= 5000), responsiblePerson (string, <= 100),
+//             remindersSent (list, <= 50), status (string, <= 50), createdAt (timestamp|string, <= 64)
+//     Access: public read; isEditableAdmin() create/delete;
+//             isEditableAdmin() or signed-in +1 registeredCount increment only
+//
+// 16. Collection: activities_registrations/{ticketCode}
+//     Fields: ticketCode (string, required, 1..100), eventId (string, required, 1..100),
+//             eventTitle (string, <= 200), eventTime (string, <= 200), eventLoc (string, <= 300),
+//             name (string, required, 1..100), phone (string, required, 1..50),
+//             group (string, <= 100), notes (string, <= 1000), uid (string, required, <= 128, immutable),
+//             checkedIn (bool, required, false on create), timestamp (string, <= 64),
+//             createdAt (timestamp, immutable), checkInTime (string, <= 64), checkedInAt (timestamp)
+//     Access: isCadre() or owner read; isSignedIn() create (own uid & checkedIn == false);
+//             isCadre() update; isEditableAdmin() delete
+//
+// 17. Collection: allowed_users/{docId}
+//     Fields: allowDirectLogin (bool), email (string, <= 254), name (string, <= 100), updatedAt (timestamp)
+//     Access: isCadre() read, isEditableAdmin() write
+//
+// 18. Collections: natural_events/{docId}, natural_feed/{docId}, natural_reviews/{docId}
+//     Fields: Public natural farming events, feed logs, and reviews (non-PII)
+//     Access: public read, isFarmStaff() write
+//
+// 19. Collection: natural_bookings/{bookingId}
+//     Fields: id (string, <= 128), token (string, required, 1..128), eventId (string, required, 1..128),
+//             eventTitle (string, <= 200), sessionDate (string, <= 64), sessionTime (string, <= 64),
+//             location (string, <= 300), userName (string, required, 1..100),
+//             userPhone (string, required, 1..50), userEmail (string, <= 254),
+//             headcount (int, required, 1..100), bringUtensils (bool),
+//             paymentMethod (string, <= 50), paymentMethodName (string, <= 100),
+//             paymentStatus (string, <= 50), status (string, <= 50),
+//             createdAt (timestamp|string, <= 64, immutable), uid (string, required, <= 128, immutable),
+//             qrCodeToken (string, <= 128), checkedIn (bool, required, false on create),
+//             checkedInAt (timestamp)
+//     Access: isFarmStaff() or owner read; isSignedIn() create (own uid & checkedIn == false);
+//             isFarmStaff() update/delete
+//
+// 20. Collection: natural_volunteers/{docId}
+//     Fields: id (string, <= 128), name (string, required, 1..100), phone (string, <= 50),
+//             email (string, <= 254), stage (string, <= 50), skills (string, <= 500),
+//             note (string, <= 1000), hours (int, 0..100000), uid (string, <= 128, immutable),
+//             createdAt (timestamp|string, <= 64)
+//     Access: isSignedIn() create (own uid); isFarmStaff() read/update/delete
+//
+// 21. Collection: seed_temp_vault/{docId}
+//     Fields: id (string, required, 1..128), tempCode (string, required, 1..128),
+//             seedName (string, required, 1..200), family (string, required, 1..100),
+//             variety (string, <= 200), harvestDate (string, <= 64), generation (int, 0..1000),
+//             method (string, <= 100), packages (int, required, 1..10000),
+//             grams (int, required, 0..1000000), providerName (string, required, 1..100),
+//             phone (string, <= 50), email (string, <= 254), region (string, <= 100),
+//             traits (list, <= 20), notes (string, <= 2000), uid (string, required, <= 128, immutable),
+//             status (string, required, 'pending_review' on create),
+//             storageLocation (string, <= 200), officialCode (string, <= 128),
+//             inspectorNotes (string, <= 2000), createdAt (timestamp|string, <= 64, immutable),
+//             archivedAt (timestamp|string, <= 64)
+//     Access: isFarmStaff() or owner read; isSignedIn() create (own uid & status == 'pending_review');
+//             isFarmStaff() update/delete
+//
+// 22. Collection: seeds/{docId}
+//     Fields: id (string, required, 1..128), name (string, required, 1..200),
+//             shumeiCode (string, <= 128), family (string, <= 100), generation (int, 0..1000),
+//             harvester (string, <= 100), harvestYear (int, 1900..2200),
+//             packages (int, 0..100000), quantityGrams (int, 0..10000000),
+//             storageLocationId (string, <= 128), climateAttributes (list, <= 30),
+//             sourceEvent (string, <= 200), createdAt (timestamp|string, <= 64)
+//     Access: public read, isFarmStaff() write
+//
+// 23. Collection: exchange_participants/{docId}
+//     Document ID: User UID
+//     Fields: name (string, required, 1..100), phone (string, required, 1..50),
+//             seedName (string, required, 1..200), variety (string, <= 200),
+//             weight (int, required, 0..1000000), quota (int, required, 0 on create, 0..1000),
+//             selectedBags (list, required, empty on create, <= 200),
+//             status (string, required, 'pending'|'active'|'completed', 'pending' on create),
+//             timestamp (timestamp, immutable), updatedAt (timestamp)
+//     Access: isFarmStaff() or owner read; owner create (pending & quota == 0);
+//             isFarmStaff() or active owner (selectedBags, updatedAt only) update; isFarmStaff() delete
+//
+// 24. Collection: system_feedbacks/{docId}
+//     Fields: content (string, required, 1..2000), userName (string, <= 100),
+//             userId (string, <= 128), uid (string, <= 128), category (string, <= 50),
+//             status (string, 'pending'|'accepted'|'completed'|'deferred'),
+//             source (string, <= 50), createdAt (timestamp), resolvedAt (timestamp),
+//             resolutionNote (string, <= 1000)
+//     Access: isSignedIn() create; isEditableAdmin() read/update/delete
+//
+// 25. Collection: notification_logs/{docId}
+//     Fields: Written by Cloud Functions Admin SDK
+//     Access: isCadre() read, client write denied
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions: Authentication & Role-Based Access Control
+    // ===============================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Safely checks for a verified email without failing when anonymous/custom tokens omit 'email'.
+    function hasVerifiedEmail() {
+      return isSignedIn() &&
+        ('email' in request.auth.token) &&
+        request.auth.token.email is string &&
+        request.auth.token.email != null &&
+        request.auth.token.get('email_verified', false) == true;
+    }
+
+    function isEmailInAdminsDoc(adminsData, emailLower) {
+      let emails = adminsData.get('emails', []);
+      return emails is list && (emailLower in emails);
+    }
+
+    function isEditableAdmin() {
+      return (isSignedIn() &&
+        request.auth.token.get('cadre', false) == true &&
+        request.auth.token.get('canEdit', false) == true) ||
+        (hasVerifiedEmail() &&
+          exists(/databases/$(database)/documents/info/admins) &&
+          isEmailInAdminsDoc(
+            get(/databases/$(database)/documents/info/admins).data,
+            request.auth.token.email.lower()
+          ));
+    }
+
+    function isActiveEditorRecord(editorsData, cadreName) {
+      let editorsMap = editorsData.get('editors', {});
+      return cadreName is string &&
+        editorsMap is map &&
+        editorsMap.get(cadreName, {}) is map &&
+        editorsMap.get(cadreName, {}).get('active', true) != false;
+    }
+
+    function isActiveEditorFromDoc(editorsData, emailLower) {
+      let emailToName = editorsData.get('emailToName', {});
+      return emailToName is map &&
+        (emailLower in emailToName.keys()) &&
+        isActiveEditorRecord(editorsData, emailToName[emailLower]);
+    }
+
+    // Safely checks info/editors email mapping, guarding map keys before indexing.
+    function isActiveEditorByEmail() {
+      return hasVerifiedEmail() &&
+        exists(/databases/$(database)/documents/info/editors) &&
+        isActiveEditorFromDoc(
+          get(/databases/$(database)/documents/info/editors).data,
+          request.auth.token.email.lower()
+        );
+    }
+
+    function isCadre() {
+      return isEditableAdmin() ||
+        (isSignedIn() && request.auth.token.get('cadre', false) == true) ||
+        isActiveEditorByEmail();
+    }
+
+    function isFarmStaff() {
+      return isSignedIn() && request.auth.token.get('farmStaff', false) == true;
+    }
+
+    // ===============================================================
+    // Helper Functions: Ownership, Schema & Data Validation
+    // ===============================================================
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        (data[field] is string && data[field].size() >= minLen && data[field].size() <= maxLen);
+    }
+
+    function isValidInt(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
+    }
+
+    function isOptionalInt(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        (data[field] is int && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isOptionalList(data, field, maxSize) {
+      return !(field in data) ||
+        (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    function isOptionalMap(data, field, maxSize) {
+      return !(field in data) ||
+        (data[field] is map && data[field].size() <= maxSize);
+    }
+
+    function isOptionalTimestamp(data, field) {
+      return !(field in data) || data[field] is timestamp;
+    }
+
+    function isOptionalTimestampOrDateStr(data, field) {
+      return !(field in data) ||
+        data[field] is timestamp ||
+        (data[field] is string && data[field].size() <= 64);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidInfoSet(data) {
+      return isOptionalString(data, 'pass', 1, 128) &&
+        isOptionalBool(data, 'login') &&
+        isOptionalBool(data, 'write') &&
+        isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidInfoAdmins(data) {
+      return isOptionalList(data, 'emails', 200) &&
+        isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidInfoEditors(data) {
+      return isOptionalList(data, 'editorList', 300) &&
+        isOptionalList(data, 'webAdminEmails', 200) &&
+        isOptionalMap(data, 'editors', 300) &&
+        isOptionalMap(data, 'lineUserIdToName', 300) &&
+        isOptionalMap(data, 'emailToName', 300) &&
+        isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidCadreConfig(data) {
+      return (!('roles' in data) || (data.roles is list && data.roles.size() > 0 && data.roles.size() <= 100)) &&
+        (!('groups' in data) || (data.groups is list && data.groups.size() > 0 && data.groups.size() <= 100)) &&
+        isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidInfoOrg(data) {
+      return isOptionalList(data, 'part', 100) &&
+        isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidMemberDirectory(data) {
+      return isOptionalList(data, 'members', 2000) &&
+        isOptionalInt(data, 'count', 0, 2000) &&
+        isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidInfoYouth(data) {
+      return isOptionalList(data, 'leader', 200) &&
+        isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidRecruitmentJobs(data) {
+      return isOptionalList(data, 'jobs', 100) &&
+        isOptionalString(data, 'updatedBy', 0, 200) &&
+        isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidTrainingCurrent(data) {
+      return isOptionalMap(data, 'config', 50) &&
+        isOptionalList(data, 'schedule', 100) &&
+        isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidActivityItems(data) {
+      return isOptionalList(data, 'items', 100) &&
+        isOptionalString(data, 'description', 0, 500) &&
+        isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidMember(data) {
+      return hasRequiredFields(['name']) &&
+        isValidString(data.name, 1, 100) &&
+        isOptionalList(data, 'guide', 20) &&
+        isOptionalString(data, 'sewajin', 0, 100) &&
+        isOptionalString(data, 'adress', 0, 300) &&
+        isOptionalString(data, 'tel', 0, 50) &&
+        isOptionalString(data, 'phone', 0, 50) &&
+        isOptionalString(data, 'born', 0, 32) &&
+        isOptionalString(data, 'leader', 0, 100) &&
+        isOptionalString(data, 'note', 0, 2000) &&
+        isOptionalString(data, 'post', 0, 100) &&
+        isOptionalBool(data, 'connect') &&
+        isOptionalString(data, 'part', 0, 100) &&
+        isOptionalMap(data, 'activities', 120) &&
+        isOptionalString(data, 'createdBy', 0, 200) &&
+        isOptionalString(data, 'lastEditor', 0, 200) &&
+        isOptionalString(data, 'source', 0, 50) &&
+        isOptionalTimestamp(data, 'createdAt') &&
+        isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidSeminar(data) {
+      return hasRequiredFields(['memberName', 'date']) &&
+        isValidString(data.memberName, 1, 100) &&
+        isValidString(data.date, 1, 32) &&
+        isOptionalString(data, 'memberId', 0, 100) &&
+        isOptionalString(data, 'time', 0, 32) &&
+        isOptionalString(data, 'location', 0, 200) &&
+        isOptionalString(data, 'feelings', 0, 5000) &&
+        isOptionalString(data, 'goals', 0, 5000) &&
+        isOptionalString(data, 'attendees', 0, 1000) &&
+        isOptionalString(data, 'rawText', 0, 10000) &&
+        isOptionalString(data, 'source', 0, 50) &&
+        isOptionalString(data, 'createdByUid', 0, 128) &&
+        isOptionalString(data, 'userId', 0, 128) &&
+        isOptionalString(data, 'reporterName', 0, 100) &&
+        isOptionalString(data, 'lineDisplayName', 0, 100) &&
+        isOptionalTimestamp(data, 'createdAt') &&
+        isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidJyoreiLog(data) {
+      return hasRequiredFields(['date', 'reporter', 'grandTotal']) &&
+        isValidString(data.date, 1, 32) &&
+        isValidString(data.reporter, 1, 100) &&
+        isValidInt(data.grandTotal, 0, 100000) &&
+        isOptionalString(data, 'id', 0, 128) &&
+        isOptionalString(data, 'month', 0, 16) &&
+        isOptionalString(data, 'memberId', 0, 128) &&
+        isOptionalString(data, 'uid', 0, 128) &&
+        isOptionalString(data, 'source', 0, 50) &&
+        isOptionalString(data, 'lineUserId', 0, 128) &&
+        isOptionalInt(data, 'selfBeliever', 0, 100000) &&
+        isOptionalInt(data, 'selfNonBeliever', 0, 100000) &&
+        isOptionalInt(data, 'selfTotal', 0, 100000) &&
+        isOptionalInt(data, 'lineageMembersCount', 0, 10000) &&
+        isOptionalInt(data, 'lineageBelieverSum', 0, 100000) &&
+        isOptionalInt(data, 'lineageNonBelieverSum', 0, 100000) &&
+        isOptionalInt(data, 'totalBeliever', 0, 100000) &&
+        isOptionalInt(data, 'totalNonBeliever', 0, 100000) &&
+        isOptionalList(data, 'lineageDetails', 200) &&
+        isOptionalList(data, 'targetNames', 100) &&
+        isOptionalTimestamp(data, 'timestamp');
+    }
+
+    function isValidEvent(data) {
+      return hasRequiredFields(['title']) &&
+        isValidString(data.title, 1, 200) &&
+        isOptionalString(data, 'id', 0, 128) &&
+        isOptionalString(data, 'category', 0, 100) &&
+        isOptionalTimestampOrDateStr(data, 'startTime') &&
+        isOptionalTimestampOrDateStr(data, 'startDate') &&
+        isOptionalTimestampOrDateStr(data, 'date') &&
+        isOptionalInt(data, 'capacity', 0, 100000) &&
+        isOptionalInt(data, 'registeredCount', 0, 100000) &&
+        isOptionalString(data, 'location', 0, 300) &&
+        isOptionalString(data, 'fee', 0, 200) &&
+        isOptionalString(data, 'desc', 0, 5000) &&
+        isOptionalString(data, 'responsiblePerson', 0, 100) &&
+        isOptionalString(data, 'leader', 0, 100) &&
+        isOptionalString(data, 'inCharge', 0, 100) &&
+        isOptionalString(data, '負責人', 0, 100) &&
+        isOptionalList(data, 'remindersSent', 50) &&
+        isOptionalString(data, 'status', 0, 50) &&
+        isOptionalBool(data, 'cancelled') &&
+        isOptionalBool(data, 'deleted') &&
+        isOptionalTimestampOrDateStr(data, 'createdAt') &&
+        isOptionalTimestampOrDateStr(data, 'updatedAt');
+    }
+
+    function isValidActivityRegistration(data) {
+      return hasRequiredFields(['ticketCode', 'eventId', 'name', 'phone', 'uid', 'checkedIn']) &&
+        hasOnlyAllowedFields([
+          'ticketCode', 'eventId', 'eventTitle', 'eventTime', 'eventLoc',
+          'name', 'phone', 'group', 'notes', 'uid', 'checkedIn',
+          'timestamp', 'createdAt', 'checkInTime', 'checkedInAt'
+        ]) &&
+        isValidString(data.ticketCode, 1, 100) &&
+        isValidString(data.eventId, 1, 100) &&
+        isOptionalString(data, 'eventTitle', 0, 200) &&
+        isOptionalString(data, 'eventTime', 0, 200) &&
+        isOptionalString(data, 'eventLoc', 0, 300) &&
+        isValidString(data.name, 1, 100) &&
+        isValidString(data.phone, 1, 50) &&
+        isOptionalString(data, 'group', 0, 100) &&
+        isOptionalString(data, 'notes', 0, 1000) &&
+        isValidString(data.uid, 1, 128) &&
+        data.checkedIn is bool &&
+        isOptionalString(data, 'timestamp', 0, 64) &&
+        isOptionalTimestamp(data, 'createdAt') &&
+        isOptionalString(data, 'checkInTime', 0, 64) &&
+        isOptionalTimestamp(data, 'checkedInAt');
+    }
+
+    function isValidAllowedUser(data) {
+      return isOptionalBool(data, 'allowDirectLogin') &&
+        isOptionalString(data, 'email', 0, 254) &&
+        isOptionalString(data, 'name', 0, 100) &&
+        isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidNaturalEvent(data) {
+      return hasRequiredFields(['title']) &&
+        isValidString(data.title, 1, 200) &&
+        isOptionalString(data, 'id', 0, 128) &&
+        isOptionalString(data, 'category', 0, 100) &&
+        isOptionalString(data, 'categoryName', 0, 100) &&
+        isOptionalString(data, 'bannerUrl', 0, 1000) &&
+        isOptionalString(data, 'location', 0, 300) &&
+        isOptionalString(data, 'pricing', 0, 200) &&
+        isOptionalString(data, 'description', 0, 5000) &&
+        isOptionalString(data, 'bringUtensilsBonus', 0, 100) &&
+        isOptionalList(data, 'sessions', 50) &&
+        isOptionalString(data, 'status', 0, 50) &&
+        isOptionalTimestampOrDateStr(data, 'createdAt') &&
+        isOptionalTimestampOrDateStr(data, 'updatedAt');
+    }
+
+    function isValidNaturalContent(data) {
+      return isOptionalString(data, 'id', 0, 128) &&
+        isOptionalString(data, 'title', 0, 200) &&
+        isOptionalString(data, 'author', 0, 100) &&
+        isOptionalString(data, 'term', 0, 50) &&
+        isOptionalString(data, 'desc', 0, 5000) &&
+        isOptionalString(data, 'content', 0, 5000) &&
+        isOptionalString(data, 'rating', 0, 50) &&
+        isOptionalNumber(data, 'likes', 0, 1000000) &&
+        isOptionalBool(data, 'isPinned') &&
+        isOptionalBool(data, 'isApproved') &&
+        isOptionalList(data, 'replies', 100) &&
+        isOptionalTimestampOrDateStr(data, 'createdAt') &&
+        isOptionalTimestampOrDateStr(data, 'updatedAt');
+    }
+
+    function isValidNaturalBooking(data) {
+      return hasRequiredFields(['token', 'eventId', 'userName', 'userPhone', 'headcount', 'uid', 'checkedIn']) &&
+        hasOnlyAllowedFields([
+          'id', 'token', 'eventId', 'eventTitle', 'sessionDate', 'sessionTime',
+          'location', 'userName', 'userPhone', 'userEmail', 'headcount',
+          'bringUtensils', 'paymentMethod', 'paymentMethodName', 'paymentStatus',
+          'status', 'createdAt', 'uid', 'qrCodeToken', 'checkedIn', 'checkedInAt'
+        ]) &&
+        isOptionalString(data, 'id', 0, 128) &&
+        isValidString(data.token, 1, 128) &&
+        isValidString(data.eventId, 1, 128) &&
+        isOptionalString(data, 'eventTitle', 0, 200) &&
+        isOptionalString(data, 'sessionDate', 0, 64) &&
+        isOptionalString(data, 'sessionTime', 0, 64) &&
+        isOptionalString(data, 'location', 0, 300) &&
+        isValidString(data.userName, 1, 100) &&
+        isValidString(data.userPhone, 1, 50) &&
+        isOptionalString(data, 'userEmail', 0, 254) &&
+        isValidInt(data.headcount, 1, 100) &&
+        isOptionalBool(data, 'bringUtensils') &&
+        isOptionalString(data, 'paymentMethod', 0, 50) &&
+        isOptionalString(data, 'paymentMethodName', 0, 100) &&
+        isOptionalString(data, 'paymentStatus', 0, 50) &&
+        isOptionalString(data, 'status', 0, 50) &&
+        isOptionalTimestampOrDateStr(data, 'createdAt') &&
+        isValidString(data.uid, 1, 128) &&
+        isOptionalString(data, 'qrCodeToken', 0, 128) &&
+        data.checkedIn is bool &&
+        isOptionalTimestamp(data, 'checkedInAt');
+    }
+
+    function isValidNaturalVolunteer(data) {
+      return hasRequiredFields(['name', 'uid']) &&
+        hasOnlyAllowedFields([
+          'id', 'name', 'phone', 'email', 'stage', 'skills',
+          'note', 'hours', 'uid', 'createdAt', 'updatedAt'
+        ]) &&
+        isOptionalString(data, 'id', 0, 128) &&
+        isValidString(data.name, 1, 100) &&
+        isOptionalString(data, 'phone', 0, 50) &&
+        isOptionalString(data, 'email', 0, 254) &&
+        isOptionalString(data, 'stage', 0, 50) &&
+        isOptionalString(data, 'skills', 0, 500) &&
+        isOptionalString(data, 'note', 0, 1000) &&
+        isOptionalInt(data, 'hours', 0, 100000) &&
+        isValidString(data.uid, 1, 128) &&
+        isOptionalTimestampOrDateStr(data, 'createdAt') &&
+        isOptionalTimestampOrDateStr(data, 'updatedAt');
+    }
+
+    function isValidSeedTempVault(data) {
+      return hasRequiredFields([
+          'id', 'tempCode', 'seedName', 'family', 'packages', 'grams',
+          'providerName', 'uid', 'status'
+        ]) &&
+        hasOnlyAllowedFields([
+          'id', 'tempCode', 'seedName', 'family', 'variety', 'harvestDate',
+          'generation', 'method', 'packages', 'grams', 'providerName',
+          'phone', 'email', 'region', 'traits', 'notes', 'uid', 'status',
+          'storageLocation', 'officialCode', 'createdAt', 'inspectorNotes', 'archivedAt'
+        ]) &&
+        isValidString(data.id, 1, 128) &&
+        isValidString(data.tempCode, 1, 128) &&
+        isValidString(data.seedName, 1, 200) &&
+        isValidString(data.family, 1, 100) &&
+        isOptionalString(data, 'variety', 0, 200) &&
+        isOptionalString(data, 'harvestDate', 0, 64) &&
+        isOptionalInt(data, 'generation', 0, 1000) &&
+        isOptionalString(data, 'method', 0, 100) &&
+        isValidInt(data.packages, 1, 10000) &&
+        isValidInt(data.grams, 0, 1000000) &&
+        isValidString(data.providerName, 1, 100) &&
+        isOptionalString(data, 'phone', 0, 50) &&
+        isOptionalString(data, 'email', 0, 254) &&
+        isOptionalString(data, 'region', 0, 100) &&
+        isOptionalList(data, 'traits', 20) &&
+        isOptionalString(data, 'notes', 0, 2000) &&
+        isValidString(data.uid, 1, 128) &&
+        data.status in ['pending_review', 'archived_to_bank', 'rejected'] &&
+        isOptionalString(data, 'storageLocation', 0, 200) &&
+        isOptionalString(data, 'officialCode', 0, 128) &&
+        isOptionalTimestampOrDateStr(data, 'createdAt') &&
+        isOptionalString(data, 'inspectorNotes', 0, 2000) &&
+        isOptionalTimestampOrDateStr(data, 'archivedAt');
+    }
+
+    function isValidSeed(data) {
+      return hasRequiredFields(['id', 'name']) &&
+        isValidString(data.id, 1, 128) &&
+        isValidString(data.name, 1, 200) &&
+        isOptionalString(data, 'shumeiCode', 0, 128) &&
+        isOptionalString(data, 'family', 0, 100) &&
+        isOptionalString(data, 'variety', 0, 200) &&
+        isOptionalString(data, 'scientificName', 0, 200) &&
+        isOptionalInt(data, 'generation', 0, 1000) &&
+        isOptionalString(data, 'harvester', 0, 100) &&
+        isOptionalInt(data, 'harvestYear', 1900, 2200) &&
+        isOptionalInt(data, 'packages', 0, 100000) &&
+        isOptionalInt(data, 'gramsPerPackage', 0, 100000) &&
+        isOptionalInt(data, 'quantityGrams', 0, 10000000) &&
+        isOptionalNumber(data, 'germinationRate', 0, 100) &&
+        isOptionalString(data, 'storageLocationId', 0, 128) &&
+        isOptionalString(data, 'storageCondition', 0, 200) &&
+        isOptionalString(data, 'weatherContext', 0, 1000) &&
+        isOptionalString(data, 'productionLog', 0, 2000) &&
+        isOptionalList(data, 'climateAttributes', 30) &&
+        isOptionalString(data, 'sourceEvent', 0, 200) &&
+        isOptionalString(data, 'status', 0, 50) &&
+        isOptionalTimestampOrDateStr(data, 'createdAt') &&
+        isOptionalTimestampOrDateStr(data, 'updatedAt');
+    }
+
+    function isValidExchangeParticipant(data) {
+      return hasRequiredFields([
+          'name', 'phone', 'seedName', 'weight', 'quota', 'selectedBags', 'status'
+        ]) &&
+        hasOnlyAllowedFields([
+          'name', 'phone', 'seedName', 'variety', 'weight', 'quota',
+          'selectedBags', 'status', 'timestamp', 'updatedAt'
+        ]) &&
+        isValidString(data.name, 1, 100) &&
+        isValidString(data.phone, 1, 50) &&
+        isValidString(data.seedName, 1, 200) &&
+        isOptionalString(data, 'variety', 0, 200) &&
+        isValidInt(data.weight, 0, 1000000) &&
+        isValidInt(data.quota, 0, 1000) &&
+        data.selectedBags is list &&
+        data.selectedBags.size() <= 200 &&
+        data.status in ['pending', 'active', 'completed'] &&
+        isOptionalTimestamp(data, 'timestamp') &&
+        isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidSystemFeedback(data) {
+      return hasRequiredFields(['content']) &&
+        hasOnlyAllowedFields([
+          'content', 'userName', 'userId', 'uid', 'category', 'status',
+          'source', 'createdAt', 'resolvedAt', 'resolutionNote'
+        ]) &&
+        isValidString(data.content, 1, 2000) &&
+        isOptionalString(data, 'userName', 0, 100) &&
+        isOptionalString(data, 'userId', 0, 128) &&
+        isOptionalString(data, 'uid', 0, 128) &&
+        isOptionalString(data, 'category', 0, 50) &&
+        (!('status' in data) || data.status in ['pending', 'accepted', 'completed', 'deferred']) &&
+        isOptionalString(data, 'source', 0, 50) &&
+        isOptionalTimestamp(data, 'createdAt') &&
+        isOptionalTimestamp(data, 'resolvedAt') &&
+        isOptionalString(data, 'resolutionNote', 0, 1000);
+    }
+
+    // ===============================================================
+    // Collection & Document Rules
+    // ===============================================================
+
+    // --- System Config & RBAC Metadata (info/*) ---
+
+    match /info/set {
+      allow read: if isEditableAdmin();
+      allow create, update: if isEditableAdmin() && isValidInfoSet(request.resource.data);
+      allow delete: if isEditableAdmin();
+    }
+
+    match /info/farm_auth {
+      // Cloud Functions Admin SDK only
+      allow read, write: if false;
+    }
+
+    match /info/admins {
+      allow read: if isCadre();
+      allow create, update: if isEditableAdmin() && isValidInfoAdmins(request.resource.data);
+      allow delete: if isEditableAdmin();
+    }
+
+    match /info/editors {
+      allow read: if isCadre();
+      allow create, update: if isEditableAdmin() && isValidInfoEditors(request.resource.data);
+      allow delete: if isEditableAdmin();
+    }
+
+    match /info/cadre_config {
+      allow read: if isCadre();
+      allow create, update: if isEditableAdmin() && isValidCadreConfig(request.resource.data);
+      allow delete: if isEditableAdmin();
+    }
+
+    match /info/org {
+      allow read: if isCadre();
+      allow create, update: if isEditableAdmin() && isValidInfoOrg(request.resource.data);
+      allow delete: if isEditableAdmin();
+    }
+
+    match /info/member_directory {
+      allow read: if isSignedIn();
+      allow create, update: if isEditableAdmin() && isValidMemberDirectory(request.resource.data);
+      allow delete: if isEditableAdmin();
+    }
+
+    match /info/youth {
+      allow read: if isSignedIn();
+      allow create, update: if isEditableAdmin() && isValidInfoYouth(request.resource.data);
+      allow delete: if isEditableAdmin();
+    }
+
+    match /info/recruitment_jobs {
+      allow read: if isSignedIn();
+      allow create, update: if isEditableAdmin() && isValidRecruitmentJobs(request.resource.data);
+      allow delete: if isEditableAdmin();
+    }
+
+    match /info/training_current {
+      allow read: if isSignedIn();
+      allow create, update: if isEditableAdmin() && isValidTrainingCurrent(request.resource.data);
+      allow delete: if isEditableAdmin();
+    }
+
+    match /info/activity_items {
+      allow read: if isSignedIn();
+      allow create, update: if isEditableAdmin() && isValidActivityItems(request.resource.data);
+      allow delete: if isEditableAdmin();
+    }
+
+    // --- Youth Member PII ---
+
+    match /member/{docId} {
+      allow read: if isCadre();
+      allow create: if isEditableAdmin() && isValidMember(request.resource.data);
+      allow update: if isEditableAdmin() &&
+        isValidMember(request.resource.data) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isEditableAdmin();
+    }
+
+    // --- Seminars ---
+
+    match /seminars/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+        request.resource.data.createdByUid == request.auth.uid &&
+        hasOnlyAllowedFields([
+          'memberId', 'memberName', 'date', 'time', 'location', 'feelings',
+          'goals', 'attendees', 'rawText', 'source', 'createdByUid', 'createdAt'
+        ]) &&
+        isValidSeminar(request.resource.data);
+      allow update: if (
+        isEditableAdmin() &&
+        isValidSeminar(request.resource.data) &&
+        (!('createdByUid' in resource.data) || request.resource.data.createdByUid == resource.data.createdByUid) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt)
+      ) || (
+        isSignedIn() &&
+        ('createdByUid' in resource.data) &&
+        resource.data.createdByUid == request.auth.uid &&
+        request.resource.data.createdByUid == resource.data.createdByUid &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+        (!('source' in resource.data) || request.resource.data.get('source', '') == resource.data.get('source', '')) &&
+        hasOnlyAllowedFields([
+          'memberId', 'memberName', 'date', 'time', 'location', 'feelings',
+          'goals', 'attendees', 'rawText', 'source', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidSeminar(request.resource.data)
+      );
+      allow delete: if isEditableAdmin();
+    }
+
+    // --- Jyorei Practice Logs ---
+
+    match /jyorei_logs/{docId} {
+      allow read: if isCadre() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isSignedIn() &&
+        request.resource.data.uid == request.auth.uid &&
+        hasOnlyAllowedFields([
+          'id', 'date', 'month', 'reporter', 'memberId', 'uid',
+          'selfBeliever', 'selfNonBeliever', 'selfTotal',
+          'lineageMembersCount', 'lineageBelieverSum', 'lineageNonBelieverSum',
+          'totalBeliever', 'totalNonBeliever', 'grandTotal',
+          'lineageDetails', 'timestamp'
+        ]) &&
+        isValidJyoreiLog(request.resource.data);
+      allow update: if isEditableAdmin() &&
+        isValidJyoreiLog(request.resource.data) &&
+        (!('uid' in resource.data) || request.resource.data.uid == resource.data.uid);
+      allow delete: if isEditableAdmin();
+    }
+
+    // --- Public Events & Registrations ---
+
+    match /activities_events/{eventId} {
+      allow read: if true;
+      allow create: if isEditableAdmin() && isValidEvent(request.resource.data);
+      allow update: if (
+        isEditableAdmin() &&
+        isValidEvent(request.resource.data)
+      ) || (
+        isSignedIn() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['registeredCount']) &&
+        request.resource.data.registeredCount is int &&
+        request.resource.data.registeredCount == resource.data.get('registeredCount', 0) + 1 &&
+        isValidEvent(request.resource.data)
+      );
+      allow delete: if isEditableAdmin();
+    }
+
+    match /events/{eventId} {
+      allow read: if true;
+      allow create: if isEditableAdmin() && isValidEvent(request.resource.data);
+      allow update: if (
+        isEditableAdmin() &&
+        isValidEvent(request.resource.data)
+      ) || (
+        isSignedIn() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['registeredCount']) &&
+        request.resource.data.registeredCount is int &&
+        request.resource.data.registeredCount == resource.data.get('registeredCount', 0) + 1 &&
+        isValidEvent(request.resource.data)
+      );
+      allow delete: if isEditableAdmin();
+    }
+
+    match /activities_registrations/{ticketCode} {
+      allow read: if isCadre() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isSignedIn() &&
+        request.resource.data.uid == request.auth.uid &&
+        request.resource.data.checkedIn == false &&
+        isValidActivityRegistration(request.resource.data);
+      allow update: if isCadre() &&
+        isValidActivityRegistration(request.resource.data) &&
+        request.resource.data.uid == resource.data.uid &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isEditableAdmin();
+    }
+
+    // --- Allowed Users Registry ---
+
+    match /allowed_users/{docId} {
+      allow read: if isCadre();
+      allow create, update: if isEditableAdmin() && isValidAllowedUser(request.resource.data);
+      allow delete: if isEditableAdmin();
+    }
+
+    // --- Natural Farming & Seed Exchange Ecosystem ---
+
+    match /natural_events/{docId} {
+      allow read: if true;
+      allow create, update: if isFarmStaff() && isValidNaturalEvent(request.resource.data);
+      allow delete: if isFarmStaff();
+    }
+
+    match /natural_feed/{docId} {
+      allow read: if true;
+      allow create, update: if isFarmStaff() && isValidNaturalContent(request.resource.data);
+      allow delete: if isFarmStaff();
+    }
+
+    match /natural_reviews/{docId} {
+      allow read: if true;
+      allow create, update: if isFarmStaff() && isValidNaturalContent(request.resource.data);
+      allow delete: if isFarmStaff();
+    }
+
+    match /natural_bookings/{bookingId} {
+      allow read: if isFarmStaff() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isSignedIn() &&
+        request.resource.data.uid == request.auth.uid &&
+        request.resource.data.checkedIn == false &&
+        isValidNaturalBooking(request.resource.data);
+      allow update: if isFarmStaff() &&
+        isValidNaturalBooking(request.resource.data) &&
+        request.resource.data.uid == resource.data.uid &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isFarmStaff();
+    }
+
+    match /natural_volunteers/{docId} {
+      allow read: if isFarmStaff();
+      allow create: if isSignedIn() &&
+        request.resource.data.uid == request.auth.uid &&
+        (!('stage' in request.resource.data) || request.resource.data.stage == '新申請') &&
+        (!('hours' in request.resource.data) || request.resource.data.hours == 0) &&
+        isValidNaturalVolunteer(request.resource.data);
+      allow update: if isFarmStaff() &&
+        isValidNaturalVolunteer(request.resource.data) &&
+        request.resource.data.uid == resource.data.uid;
+      allow delete: if isFarmStaff();
+    }
+
+    match /seed_temp_vault/{docId} {
+      allow read: if isFarmStaff() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isSignedIn() &&
+        request.resource.data.uid == request.auth.uid &&
+        request.resource.data.status == 'pending_review' &&
+        isValidSeedTempVault(request.resource.data);
+      allow update: if isFarmStaff() &&
+        isValidSeedTempVault(request.resource.data) &&
+        request.resource.data.uid == resource.data.uid &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isFarmStaff();
+    }
+
+    match /seeds/{docId} {
+      allow read: if true;
+      allow create, update: if isFarmStaff() && isValidSeed(request.resource.data);
+      allow delete: if isFarmStaff();
+    }
+
+    match /exchange_participants/{docId} {
+      allow read: if isFarmStaff() || (isSignedIn() && docId == request.auth.uid);
+      allow create: if isSignedIn() &&
+        docId == request.auth.uid &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.quota == 0 &&
+        request.resource.data.selectedBags.size() == 0 &&
+        isValidExchangeParticipant(request.resource.data);
+      allow update: if (
+        isFarmStaff() &&
+        isValidExchangeParticipant(request.resource.data) &&
+        (!('timestamp' in resource.data) || request.resource.data.timestamp == resource.data.timestamp)
+      ) || (
+        isSignedIn() &&
+        docId == request.auth.uid &&
+        resource.data.status == 'active' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['selectedBags', 'updatedAt']) &&
+        isValidExchangeParticipant(request.resource.data)
+      );
+      allow delete: if isFarmStaff();
+    }
+
+    // --- System Feedbacks & Notification Logs ---
+
+    match /system_feedbacks/{docId} {
+      allow read, delete: if isEditableAdmin();
+      allow create: if isSignedIn() &&
+        (!('uid' in request.resource.data) || request.resource.data.uid == request.auth.uid) &&
+        (!('status' in request.resource.data) || request.resource.data.status == 'pending') &&
+        isValidSystemFeedback(request.resource.data);
+      allow update: if isEditableAdmin() &&
+        isValidSystemFeedback(request.resource.data) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+    }
+
+    match /notification_logs/{docId} {
+      allow read: if isCadre();
+      allow write: if false;
+    }
+
+    // --- Default Deny Catch-All ---
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
