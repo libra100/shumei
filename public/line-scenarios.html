@@ -1,0 +1,1658 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>秀明小助理 × LINE 實機操作體驗（8 大全情境）</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Plus+Jakarta+Sans:wght@500;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --line-green: #06c755;
+      --line-bubble-user: #8ee86d;
+      --neon-cyan: #00f3ff;
+      --bg-dark: #070c14;
+      --wallpaper-top: #1a283d;
+      --wallpaper-bot: #101927;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: #060a11;
+      color: #f8fafc;
+      font-family: 'Noto Sans TC', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      overflow: hidden;
+    }
+
+    .mono { font-family: 'JetBrains Mono', monospace; }
+
+    /* Desktop preview stage (> 620px) */
+    .stage {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 36px;
+      padding: 20px;
+      background:
+        radial-gradient(circle at 18% 20%, rgba(6, 199, 85, 0.16), transparent 45%),
+        radial-gradient(circle at 82% 80%, rgba(0, 243, 255, 0.12), transparent 45%),
+        #050910;
+    }
+
+    /* Phone Shell: full-bleed on <= 620px mobile viewport */
+    .phone-shell {
+      position: relative;
+      width: 450px;
+      height: 800px;
+      max-height: 94vh;
+      aspect-ratio: 9 / 16;
+      border-radius: 36px;
+      overflow: hidden;
+      background: linear-gradient(180deg, var(--wallpaper-top) 0%, var(--wallpaper-bot) 100%);
+      border: 8px solid #161d29;
+      box-shadow:
+        0 30px 80px rgba(0, 0, 0, 0.75),
+        0 0 0 1px rgba(255, 255, 255, 0.12),
+        0 0 40px rgba(6, 199, 85, 0.12);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+    }
+
+    @media (max-width: 620px) {
+      .stage {
+        padding: 0;
+        display: block;
+      }
+      .desktop-sidebar {
+        display: none !important;
+      }
+      .phone-shell {
+        width: 100vw;
+        height: 100vh;
+        max-height: 100vh;
+        border-radius: 0;
+        border: none;
+        box-shadow: none;
+      }
+    }
+
+    /* Desktop Control Sidebar */
+    .desktop-sidebar {
+      width: 380px;
+      max-height: 92vh;
+      overflow-y: auto;
+      background: rgba(255, 255, 255, 0.06);
+      backdrop-filter: blur(15px);
+      -webkit-backdrop-filter: blur(15px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 24px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .sidebar-btn {
+      width: 100%;
+      text-align: left;
+      padding: 10px 14px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: #e2e8f0;
+      font-size: 13px;
+      cursor: pointer;
+      transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.25s, box-shadow 0.25s;
+    }
+    .sidebar-btn:hover {
+      transform: scale(1.02);
+      box-shadow: 0 6px 18px 8px rgba(6, 199, 85, 0.12);
+      border-color: rgba(6, 199, 85, 0.5);
+    }
+    .sidebar-btn:active,
+    .sidebar-btn.is-active {
+      border-color: #00f3ff;
+      background: rgba(0, 243, 255, 0.1);
+      box-shadow: 0 0 10px rgba(0, 243, 255, 0.45);
+    }
+
+    /* Top Status Bar */
+    .ios-status-bar {
+      height: 36px;
+      padding: 8px 20px 2px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 700;
+      color: #f8fafc;
+      background: rgba(15, 23, 36, 0.94);
+      z-index: 30;
+      flex-shrink: 0;
+    }
+    .status-icons {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+    }
+    .battery-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 1px 4px;
+      border: 1.4px solid rgba(255, 255, 255, 0.7);
+      border-radius: 4px;
+      font-size: 10px;
+      line-height: 1;
+    }
+
+    /* LINE Top App Header */
+    .line-nav {
+      height: 54px;
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(18, 28, 43, 0.94);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      z-index: 30;
+      flex-shrink: 0;
+    }
+    .line-nav-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .nav-back {
+      font-size: 20px;
+      color: #cbd5e1;
+      line-height: 1;
+    }
+    .chat-badge-icon {
+      width: 20px;
+      height: 20px;
+      border-radius: 6px;
+      background: #06c755;
+      color: #03200f;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 900;
+      flex-shrink: 0;
+    }
+    .nav-title {
+      font-size: 16.5px;
+      font-weight: 700;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .nav-mode-tag {
+      font-size: 11px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-weight: 700;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      flex-shrink: 0;
+    }
+    .mode-group {
+      background: rgba(251, 191, 36, 0.16);
+      color: #fcd34d;
+      border-color: rgba(251, 191, 36, 0.35);
+    }
+    .mode-private {
+      background: rgba(6, 199, 85, 0.18);
+      color: #6ee7b7;
+      border-color: rgba(6, 199, 85, 0.45);
+    }
+    .mode-cron {
+      background: rgba(0, 243, 255, 0.16);
+      color: #67e8f9;
+      border-color: rgba(0, 243, 255, 0.42);
+    }
+
+    /* Floating Glass Scenario Indicator Strip */
+    .scenario-banner-wrap {
+      padding: 8px 12px 6px;
+      background: linear-gradient(180deg, rgba(16, 25, 39, 0.92) 0%, rgba(16, 25, 39, 0) 100%);
+      z-index: 25;
+      flex-shrink: 0;
+    }
+    .scenario-banner {
+      background: rgba(255, 255, 255, 0.1);
+      backdrop-filter: blur(15px);
+      -webkit-backdrop-filter: blur(15px);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 16px;
+      padding: 10px 14px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+    }
+    .banner-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 4px;
+    }
+    .banner-step {
+      font-size: 11px;
+      font-weight: 800;
+      color: #00f3ff;
+      letter-spacing: 0.05em;
+    }
+    .banner-title {
+      font-size: 15px;
+      font-weight: 800;
+      color: #ffffff;
+      line-height: 1.3;
+    }
+    .banner-sub {
+      font-size: 12px;
+      color: #cbd5e1;
+      margin-top: 2px;
+      line-height: 1.35;
+    }
+    .progress-track {
+      margin-top: 8px;
+      height: 3.5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #06c755 0%, #00f3ff 100%);
+    }
+
+    /* Subtle noise dot texture (fast GPU composite) */
+    .chat-viewport {
+      position: relative;
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      background-image: radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 0);
+      background-size: 18px 18px;
+      scrollbar-width: none;
+    }
+    .chat-viewport::-webkit-scrollbar { display: none; }
+
+    /* System Date / Event Pill */
+    .sys-pill {
+      align-self: center;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #cbd5e1;
+      background: rgba(0, 0, 0, 0.36);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      text-align: center;
+      margin: 2px 0;
+    }
+    .sys-pill-accent {
+      background: rgba(6, 199, 85, 0.18);
+      color: #6ee7b7;
+      border-color: rgba(6, 199, 85, 0.4);
+    }
+    .sys-pill-silent {
+      background: rgba(56, 189, 248, 0.14);
+      color: #bae6fd;
+      border: 1px dashed rgba(56, 189, 248, 0.45);
+      border-radius: 12px;
+      padding: 8px 12px;
+      font-size: 12.5px;
+      align-self: center;
+      text-align: center;
+    }
+
+    /* Message Rows */
+    .msg-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 7px;
+      width: 100%;
+    }
+    .msg-row.user {
+      justify-content: flex-end;
+    }
+    .msg-row.bot {
+      justify-content: flex-start;
+      align-items: flex-start;
+    }
+
+    .msg-meta {
+      display: flex;
+      flex-direction: column;
+      font-size: 10px;
+      line-height: 1.25;
+      color: #94a3b8;
+      flex-shrink: 0;
+      padding-bottom: 2px;
+    }
+    .msg-row.user .msg-meta {
+      align-items: flex-end;
+    }
+    .read-flag {
+      color: #86efac;
+      font-weight: 600;
+    }
+
+    .user-bubble {
+      max-width: 76%;
+      background: var(--line-bubble-user);
+      color: #052e16;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.45;
+      padding: 9px 13px;
+      border-radius: 18px 4px 18px 18px;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+      white-space: pre-line;
+      word-break: break-word;
+    }
+
+    .bot-avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #06c755 0%, #0ea5e9 100%);
+      color: #031d10;
+      font-weight: 900;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      border: 1.5px solid rgba(255, 255, 255, 0.35);
+      box-shadow: 0 4px 12px rgba(6, 199, 85, 0.3);
+      margin-top: 2px;
+    }
+
+    .bot-col {
+      display: flex;
+      flex-direction: column;
+      max-width: 80%;
+      gap: 3px;
+    }
+    .bot-name {
+      font-size: 11px;
+      font-weight: 700;
+      color: #94a3b8;
+      margin-left: 2px;
+    }
+    .bot-bubble-wrap {
+      display: flex;
+      align-items: flex-end;
+      gap: 6px;
+    }
+    .bot-bubble {
+      background: rgba(30, 41, 59, 0.95);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #f1f5f9;
+      font-size: 13.5px;
+      line-height: 1.48;
+      padding: 10px 13px;
+      border-radius: 4px 18px 18px 18px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+      white-space: pre-line;
+      word-break: break-word;
+    }
+    .bot-bubble.push-highlight {
+      background: linear-gradient(135deg, rgba(6, 95, 70, 0.72), rgba(15, 23, 42, 0.95));
+      border-color: rgba(6, 199, 85, 0.55);
+      box-shadow: 0 6px 20px rgba(6, 199, 85, 0.2);
+    }
+
+    .bot-link {
+      color: #38bdf8;
+      text-decoration: underline;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      display: inline-block;
+      margin-top: 2px;
+    }
+    .bot-link.is-tapped {
+      background: rgba(0, 243, 255, 0.25);
+      color: #00f3ff;
+      border-radius: 4px;
+      padding: 0 3px;
+    }
+
+    .model-badge {
+      display: block;
+      margin-top: 7px;
+      padding-top: 6px;
+      border-top: 1px dashed rgba(255, 255, 255, 0.18);
+      font-size: 11px;
+      font-family: 'JetBrains Mono', monospace;
+      color: #67e8f9;
+    }
+
+    /* OCR Photo Card inside user bubble */
+    .photo-bubble {
+      position: relative;
+      width: 190px;
+      border-radius: 16px 4px 16px 16px;
+      overflow: hidden;
+      background: #fef3c7;
+      color: #1e293b;
+      border: 2px solid #8ee86d;
+      padding: 10px 12px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+    }
+    .photo-form-title {
+      font-size: 12px;
+      font-weight: 900;
+      text-align: center;
+      border-bottom: 1.5px solid #475569;
+      padding-bottom: 4px;
+      margin-bottom: 6px;
+      letter-spacing: 0.12em;
+    }
+    .photo-form-row {
+      font-size: 10.5px;
+      line-height: 1.45;
+      border-bottom: 1px dashed #cbd5e1;
+      padding: 2px 0;
+    }
+    .ocr-beam {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 4px;
+      background: linear-gradient(90deg, transparent, #00f3ff, #06c755, transparent);
+      box-shadow: 0 0 14px 3px rgba(0, 243, 255, 0.85);
+      pointer-events: none;
+    }
+
+    /* Bot Typing / Skeleton Shimmer */
+    .typing-bubble {
+      background: rgba(30, 41, 59, 0.92);
+      border: 1px solid rgba(0, 243, 255, 0.32);
+      border-radius: 4px 18px 18px 18px;
+      padding: 9px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 190px;
+    }
+    .typing-dots-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .dot-pulse {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #00f3ff;
+    }
+    .shimmer-strip {
+      height: 5px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgba(255,255,255,0.08) 0%, rgba(0,243,255,0.75) 50%, rgba(6,199,85,0.75) 100%);
+      background-size: 200% 100%;
+    }
+
+    /* Web Sync Bottom Sheet Drawer (In-App Preview) */
+    .web-drawer {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      bottom: 84px;
+      z-index: 35;
+      border-radius: 20px;
+      background: linear-gradient(160deg, rgba(16, 28, 44, 0.98) 0%, rgba(10, 17, 28, 0.99) 100%);
+      border: 1px solid rgba(0, 243, 255, 0.5);
+      box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.72), 0 0 24px rgba(0, 243, 255, 0.2);
+      padding: 12px 14px;
+      pointer-events: none;
+      will-change: transform, opacity;
+      transform: translate3d(0, 0, 0);
+    }
+    .drawer-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      padding-bottom: 7px;
+      margin-bottom: 8px;
+    }
+    .drawer-url {
+      font-size: 11px;
+      font-family: 'JetBrains Mono', monospace;
+      color: #67e8f9;
+    }
+    .drawer-pill {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(6, 199, 85, 0.2);
+      color: #6ee7b7;
+      border: 1px solid rgba(6, 199, 85, 0.45);
+    }
+
+    /* Push Banner Notification at Top */
+    .ios-push-banner {
+      position: absolute;
+      top: 42px;
+      left: 12px;
+      right: 12px;
+      z-index: 45;
+      background: linear-gradient(160deg, rgba(17, 29, 46, 0.98) 0%, rgba(12, 20, 34, 0.99) 100%);
+      border: 1px solid rgba(6, 199, 85, 0.65);
+      border-radius: 18px;
+      padding: 10px 14px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.7), 0 0 14px rgba(6, 199, 85, 0.25);
+      pointer-events: none;
+      will-change: transform, opacity;
+    }
+
+    /* LINE Bottom Input Toolbar */
+    .line-input-bar {
+      height: 60px;
+      padding: 8px 12px;
+      background: rgba(18, 28, 43, 0.98);
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      z-index: 40;
+      flex-shrink: 0;
+    }
+    .tool-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      color: #cbd5e1;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid transparent;
+      flex-shrink: 0;
+    }
+    .tool-icon.is-active {
+      transform: scale(0.95);
+      border-color: #00f3ff;
+      box-shadow: 0 0 10px #00f3ff;
+      background: rgba(0, 243, 255, 0.16);
+      color: #ffffff;
+    }
+    .input-pill {
+      flex: 1;
+      min-height: 38px;
+      border-radius: 20px;
+      background: rgba(255, 255, 255, 0.09);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      padding: 7px 14px;
+      font-size: 13.5px;
+      color: #f8fafc;
+      display: flex;
+      align-items: center;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+    .input-placeholder {
+      color: #64748b;
+    }
+    .cursor-caret {
+      display: inline-block;
+      width: 2px;
+      height: 16px;
+      background: #00f3ff;
+      margin-left: 2px;
+      flex-shrink: 0;
+    }
+    .send-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: #06c755;
+      color: #042010;
+      font-size: 16px;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1.5px solid transparent;
+      flex-shrink: 0;
+      box-shadow: 0 3px 10px rgba(6, 199, 85, 0.35);
+    }
+    .send-btn.is-tapped {
+      transform: scale(0.95);
+      filter: brightness(1.12);
+      border-color: #00f3ff;
+      box-shadow: 0 0 12px #00f3ff, 0 0 22px rgba(0, 243, 255, 0.6);
+    }
+
+    /* Home Indicator */
+    .ios-home-bar {
+      height: 20px;
+      background: rgba(18, 28, 43, 0.98);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .ios-home-pill {
+      width: 130px;
+      height: 4.5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.38);
+    }
+
+    /* Simulated Finger Touch Ripple */
+    .finger-ripple {
+      position: absolute;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      border: 2.5px solid #00f3ff;
+      background: rgba(0, 243, 255, 0.24);
+      box-shadow: 0 0 14px rgba(0, 243, 255, 0.7);
+      transform: translate(-50%, -50%) scale(0);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 60;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+
+    <!-- 手機全螢幕視窗 (540x960 @2x = 1080x1920) -->
+    <div id="phone-shell" class="phone-shell">
+
+      <!-- iOS Top Status Bar -->
+      <div class="ios-status-bar">
+        <span id="status-time">09:41</span>
+        <div class="status-icons">
+          <span>5G</span>
+          <span>📶</span>
+          <span class="battery-pill">92%</span>
+        </div>
+      </div>
+
+      <!-- LINE Navigation Header -->
+      <div class="line-nav">
+        <div class="line-nav-left">
+          <span class="nav-back">‹</span>
+          <span id="chat-shield" class="chat-badge-icon" style="display:none;">L</span>
+          <span id="chat-title" class="nav-title">👥 秀明青年部群組 (38)</span>
+        </div>
+        <span id="chat-mode-tag" class="nav-mode-tag mode-group">群組實測</span>
+      </div>
+
+      <!-- Floating Glass Scenario Banner -->
+      <div class="scenario-banner-wrap">
+        <div class="scenario-banner">
+          <div class="banner-top">
+            <span id="banner-step" class="banner-step mono">SCENARIO 01 / 08</span>
+            <span id="banner-clock" class="mono" style="font-size:11px; color:#94a3b8;">00:00 / 00:48</span>
+          </div>
+          <div id="banner-title" class="banner-title">🔑 幹部身分認證與私聊資安防護</div>
+          <div id="banner-sub" class="banner-sub">群組誤傳立即攔截防洩 ➜ 1對1私聊智慧綁定</div>
+          <div class="progress-track">
+            <div id="banner-progress" class="progress-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- iOS Push Overlay (For Scenario 6 / 8 alerts) -->
+      <div id="ios-push" class="ios-push-banner" style="opacity:0; transform: translateY(-20px);">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+          <div style="display:flex; align-items:center; gap:6px;">
+            <span class="chat-badge-icon">L</span>
+            <span style="font-size:12px; font-weight:800; color:#6ee7b7;" id="push-app">秀明小助理 · 自動排程推播</span>
+          </div>
+          <span class="mono" style="font-size:10px; color:#94a3b8;" id="push-when">現在</span>
+        </div>
+        <div style="font-size:12.5px; color:#f1f5f9; line-height:1.4;" id="push-body"></div>
+      </div>
+
+      <!-- Chat Message Viewport -->
+      <div id="chat-viewport" class="chat-viewport"></div>
+
+      <!-- Web Sync In-App Preview Drawer -->
+      <div id="web-drawer" class="web-drawer" style="opacity:0; transform: translateY(30px);">
+        <div class="drawer-header">
+          <span class="drawer-url" id="drawer-url">🌐 shumei-2025.web.app</span>
+          <span class="drawer-pill" id="drawer-badge">✅ Firestore 即時同步</span>
+        </div>
+        <div id="drawer-content"></div>
+      </div>
+
+      <!-- Simulated Finger Tap Ripple -->
+      <div id="finger-ripple" class="finger-ripple"></div>
+
+      <!-- LINE Bottom Input Bar -->
+      <div class="line-input-bar">
+        <div id="btn-plus" class="tool-icon">+</div>
+        <div id="btn-cam" class="tool-icon">📷</div>
+        <div id="input-pill" class="input-pill">
+          <span id="input-text" class="input-placeholder">輸入訊息...</span>
+          <span id="input-caret" class="cursor-caret" style="opacity:0;"></span>
+        </div>
+        <div id="btn-send" class="send-btn">➤</div>
+      </div>
+
+      <!-- iOS Home Indicator -->
+      <div class="ios-home-bar">
+        <div class="ios-home-pill"></div>
+      </div>
+    </div>
+
+    <!-- Desktop Interactive Companion Panel (hidden in 540px video capture) -->
+    <aside class="desktop-sidebar">
+      <div>
+        <div class="mono" style="font-size:11px; color:#06c755; font-weight:700; letter-spacing:0.08em;">MOBILE INTERACTIVE SIMULATOR</div>
+        <h1 style="font-size:19px; font-weight:900; margin:4px 0 6px; color:#fff;">秀明小助理 × LINE 實機操作預覽</h1>
+        <p style="font-size:12.5px; color:#cbd5e1; margin:0; line-height:1.5;">
+          左側為 9:16 手機實機操作畫面（共 48 秒完整演示 8 大連動情境）。可隨時點選下方情境跳轉觀看：
+        </p>
+      </div>
+
+      <div style="display:flex; gap:8px; align-items:center;">
+        <button id="btn-play-toggle" class="sidebar-btn" style="text-align:center; font-weight:800; background:rgba(6,199,85,0.2); border-color:#06c755; color:#fff;">⏸ 暫停輪播</button>
+        <button id="btn-restart" class="sidebar-btn" style="text-align:center; font-weight:700; width:110px;">↺ 重頭播放</button>
+      </div>
+
+      <div id="sidebar-list" style="display:flex; flex-direction:column; gap:7px;"></div>
+    </aside>
+
+  </div>
+
+  <script>
+    // 8 大情境決定論時間軸定義 (每個情境 6.0 秒，總長 48.0 秒)
+    const TOTAL_DURATION = 48.0;
+
+    const SCENARIOS = [
+      {
+        id: 1,
+        start: 0,
+        end: 6,
+        step: 'SCENARIO 01 / 08',
+        title: '🔑 幹部身分認證與私聊資安防護',
+        sub: '群組誤傳密碼指令即時攔截 ➜ 切私聊自動匹配綁定',
+        datePill: '2026年11月20日 (五)',
+        getState(localT) {
+          const inPrivate = localT >= 2.85;
+          const room = inPrivate
+            ? { title: '💬 秀明小助理', modeLabel: '1對1 私聊', modeClass: 'mode-private', shield: true, time: '09:41' }
+            : { title: '👥 秀明青年部群組 (38)', modeLabel: '群組防護', modeClass: 'mode-group', shield: false, time: '09:41' };
+
+          // Round 1 (0..2.85s) in Group
+          const cmd1 = '幹部認證 [專屬密碼] 松恩';
+          // Round 2 (2.85..6.0s) in 1-on-1
+          const cmd2 = '幹部認證 [專屬密碼] 蔡松恩';
+
+          let input = '';
+          let caret = false;
+          let sendTapped = false;
+          let ripple = null;
+          let drawer = null;
+          const msgs = [];
+
+          if (!inPrivate) {
+            if (localT < 1.05) {
+              const chars = Math.floor((localT / 0.92) * cmd1.length);
+              input = cmd1.slice(0, Math.max(0, chars));
+              caret = true;
+              if (localT >= 0.92) {
+                sendTapped = true;
+                ripple = { x: 92, y: 94.5, p: (localT - 0.92) / 0.13 };
+              }
+            } else {
+              msgs.push({ role: 'user', text: cmd1, time: '09:41', read: '已讀 12' });
+              if (localT < 1.55) {
+                msgs.push({ role: 'typing', label: '資安指令防洩檢查中...', p: (localT - 1.05) / 0.5 });
+              } else {
+                msgs.push({
+                  role: 'bot',
+                  text: '🔒 為避免密碼外洩，請在與我的「1 對 1 私聊」中輸入幹部認證指令喔！',
+                  time: '09:41'
+                });
+              }
+              if (localT >= 2.4) {
+                msgs.push({ role: 'pill', accent: true, text: '🛡️ 自動引導切換至「1 對 1 私聊」' });
+              }
+            }
+          } else {
+            const rt = localT - 2.85;
+            if (rt < 1.1) {
+              const chars = Math.floor((rt / 0.95) * cmd2.length);
+              input = cmd2.slice(0, Math.max(0, chars));
+              caret = true;
+              if (rt >= 0.95) {
+                sendTapped = true;
+                ripple = { x: 92, y: 94.5, p: (rt - 0.95) / 0.15 };
+              }
+            } else {
+              msgs.push({ role: 'user', text: cmd2, time: '09:41', read: '已讀' });
+              if (rt < 1.55) {
+                msgs.push({ role: 'typing', label: '智慧比對幹部名冊 info/editors...', p: (rt - 1.1) / 0.45 });
+              } else {
+                msgs.push({
+                  role: 'bot',
+                  text: '🎉 幹部身分認證成功！\n\n👤 編輯人員：蔡松恩 (別名：松恩)\n🏢 所屬組別：松恩組\n🔑 權限狀態：已啟用 (info/editors)',
+                  time: '09:41'
+                });
+                if (rt >= 2.15) {
+                  drawer = {
+                    p: Math.min(1, (rt - 2.15) / 0.35),
+                    url: 'Firestore · info/editors',
+                    badge: '✅ 權限已啟用',
+                    html: `<div style="display:flex; justify-content:space-between; align-items:center; font-size:12.5px;">
+                      <div><strong style="color:#fff;">蔡松恩（松恩組）</strong><div style="color:#94a3b8; font-size:11px;">已開放拍照建檔 OCR · 私聊個資與建議查閱權限</div></div>
+                      <span style="color:#6ee7b7; font-weight:800;">ACTIVE</span>
+                    </div>`
+                  };
+                }
+              }
+            }
+          }
+
+          return { room, input, caret, sendTapped, camTapped: false, ripple, msgs, drawer, push: null };
+        }
+      },
+      {
+        id: 2,
+        start: 6,
+        end: 12,
+        step: 'SCENARIO 02 / 08',
+        title: '📷 紙本「入信願書」拍照 OCR 自動建檔',
+        sub: '直接拍照上傳 ➜ 自動將民國轉西元並建立名冊',
+        datePill: '1 對 1 幹部私聊',
+        getState(localT) {
+          const room = { title: '💬 秀明小助理', modeLabel: 'OCR 建檔', modeClass: 'mode-private', shield: true, time: '09:42' };
+          let camTapped = false;
+          let ripple = null;
+          let drawer = null;
+          const msgs = [];
+
+          if (localT < 0.75) {
+            camTapped = localT > 0.25;
+            if (localT > 0.25) {
+              ripple = { x: 16, y: 94.5, p: (localT - 0.25) / 0.5 };
+            }
+            msgs.push({
+              role: 'pill',
+              accent: true,
+              text: '📷 點擊左下角相機，拍攝「紙本入信願書」傳送...'
+            });
+          } else {
+            const scanning = localT < 2.15;
+            const scanY = scanning ? ((localT - 0.75) / 1.4) * 100 : null;
+            msgs.push({ role: 'ocr_photo', scanY, time: '09:42', read: '已讀' });
+
+            if (localT < 2.2) {
+              msgs.push({
+                role: 'typing',
+                label: '⚡ Gemini 3.8 Flash 視覺 OCR + JSON Schema 解析中...',
+                p: Math.min(1, (localT - 0.8) / 1.4)
+              });
+            } else {
+              const linkTapP = localT >= 3.8 && localT <= 4.35 ? (localT - 3.8) / 0.55 : null;
+              if (linkTapP !== null) {
+                ripple = { x: 48, y: 69, p: linkTapP };
+              }
+              msgs.push({
+                role: 'bot',
+                text: '🎉 收到入信願書！已成功為「林新光」建立成員資料。\n\n📅 入信日期：2026-11-20 (民國115年轉西元)\n🎂 出生日期：2001-05-14\n🤝 介紹人：陳志明 · 🌾 世話人：王美玲\n📞 0912-345-678 · 🏠 台北市大安區...\n✍️ 建檔人員：蔡松恩 (LINE)\n\n🔗 點此查看青年部名冊：',
+                link: 'https://shumei-2025.web.app/youth/list.html?q=林新光',
+                linkTapped: localT >= 3.85 && localT <= 4.35,
+                model: 'gemini-4-hydrogen',
+                time: '09:42'
+              });
+
+              if (localT >= 4.25) {
+                drawer = {
+                  p: Math.min(1, (localT - 4.25) / 0.35),
+                  url: 'shumei-2025.web.app/youth/list.html',
+                  badge: '✅ member 集合已寫入',
+                  html: `<div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                    <div style="font-size:12px;">
+                      <div style="font-weight:800; color:#fff; font-size:13.5px;">林新光 <span style="color:#6ee7b7; font-size:11px;">#2026-11-20</span></div>
+                      <div style="color:#cbd5e1; margin-top:2px;">介紹人：陳志明 ｜ 世話人：王美玲</div>
+                      <div style="color:#67e8f9; font-size:11px; margin-top:2px;">來源：line_ocr · 建檔：蔡松恩 (LINE)</div>
+                    </div>
+                    <span style="padding:5px 9px; border-radius:10px; background:rgba(6,199,85,0.2); color:#6ee7b7; font-size:11px; font-weight:800;">已同步</span>
+                  </div>`
+                };
+              }
+            }
+          }
+
+          return { room, input: '', caret: false, sendTapped: false, camTapped, ripple, msgs, drawer, push: null };
+        }
+      },
+      {
+        id: 3,
+        start: 12,
+        end: 18,
+        step: 'SCENARIO 03 / 08',
+        title: '🙏 淨靈 / 施光 口語打卡與即時統計',
+        sub: '自然口語報人次（不記時間）➜ 隨時查詢全會累積',
+        datePill: '日常實踐回報',
+        getState(localT) {
+          const room = { title: '👥 秀明青年部群組 (38)', modeLabel: '群組打卡', modeClass: 'mode-group', shield: false, time: '09:43' };
+          const cmd1 = '今天給小明與家人在家施光2次信徒、1次未信徒';
+          const cmd2 = '淨靈統計';
+
+          let input = '';
+          let caret = false;
+          let sendTapped = false;
+          let ripple = null;
+          let drawer = null;
+          const msgs = [];
+
+          if (localT < 1.15) {
+            const chars = Math.floor((localT / 1.0) * cmd1.length);
+            input = cmd1.slice(0, Math.max(0, chars));
+            caret = true;
+            if (localT >= 1.0) {
+              sendTapped = true;
+              ripple = { x: 92, y: 94.5, p: (localT - 1.0) / 0.15 };
+            }
+          } else {
+            msgs.push({ role: 'user', text: cmd1, time: '09:43', read: '已讀 18' });
+            if (localT < 1.65) {
+              msgs.push({ role: 'typing', label: '⚡ Gemini 3.8 Flash 擷取施光人次與對象...', p: (localT - 1.15) / 0.5 });
+            } else {
+              msgs.push({
+                role: 'bot',
+                text: '🙏 感謝您的誠心實踐！已成功記錄淨靈打卡！\n👤 實踐者：林心媛 · 📅 2026-11-20\n✨ 本次施光：共 3 人次（信徒 2 · 未信徒 1）\n🎯 對象：小明、家人',
+                model: 'gemini-4-hydrogen',
+                time: '09:43'
+              });
+
+              if (localT >= 2.8 && localT < 3.6) {
+                const chars = Math.floor(((localT - 2.8) / 0.65) * cmd2.length);
+                input = cmd2.slice(0, Math.max(0, chars));
+                caret = true;
+                if (localT >= 3.45) {
+                  sendTapped = true;
+                  ripple = { x: 92, y: 94.5, p: (localT - 3.45) / 0.15 };
+                }
+              } else if (localT >= 3.6) {
+                msgs.push({ role: 'user', text: cmd2, time: '09:43', read: '已讀 18' });
+                if (localT < 3.95) {
+                  msgs.push({ role: 'typing', label: '彙整 Firestore jyorei_logs...', p: (localT - 3.6) / 0.35 });
+                } else {
+                  msgs.push({
+                    role: 'bot',
+                    text: '✨【秀明淨靈實踐統計】✨\n🌍 全會總人次：1,428 人次\n   • 信徒：1,120 人次 · 未信徒：308 人次\n👤 您 (林心媛) 累積：186 人次',
+                    link: 'https://shumei-2025.web.app/activities/jyorei.html',
+                    time: '09:43'
+                  });
+                  if (localT >= 4.75) {
+                    drawer = {
+                      p: Math.min(1, (localT - 4.75) / 0.35),
+                      url: 'shumei-2025.web.app/activities/jyorei.html',
+                      badge: '✅ 即時統計牆',
+                      html: `<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; font-size:12px;">
+                        <div style="background:rgba(255,255,255,0.06); padding:8px; border-radius:10px;">
+                          <div style="color:#94a3b8; font-size:10.5px;">全會累計施光</div>
+                          <div style="color:#6ee7b7; font-size:16px; font-weight:900;">1,428 人次</div>
+                        </div>
+                        <div style="background:rgba(255,255,255,0.06); padding:8px; border-radius:10px;">
+                          <div style="color:#94a3b8; font-size:10.5px;">林心媛 累積</div>
+                          <div style="color:#67e8f9; font-size:16px; font-weight:900;">186 人次</div>
+                        </div>
+                      </div>`
+                    };
+                  }
+                }
+              }
+            }
+          }
+
+          return { room, input, caret, sendTapped, camTapped: false, ripple, msgs, drawer, push: null };
+        }
+      },
+      {
+        id: 4,
+        start: 18,
+        end: 24,
+        step: 'SCENARIO 04 / 08',
+        title: '🌿 成員 3D 靈線、下線與聯絡資訊快查',
+        sub: '群組秒查靈線與下線 ➜ 電話地址僅限幹部私聊調閱',
+        datePill: '隱私分級查詢',
+        getState(localT) {
+          const inPrivate = localT >= 4.25;
+          const room = inPrivate
+            ? { title: '💬 秀明小助理', modeLabel: '幹部私聊放行', modeClass: 'mode-private', shield: true, time: '09:44' }
+            : { title: '👥 秀明青年部群組 (38)', modeLabel: '群組個資保護', modeClass: 'mode-group', shield: false, time: '09:44' };
+
+          const cmd1 = '王小明的介紹人是誰？下線有誰？';
+          const cmd2 = '查 王小明 電話';
+
+          let input = '';
+          let caret = false;
+          let sendTapped = false;
+          let ripple = null;
+          let drawer = null;
+          const msgs = [];
+
+          if (!inPrivate) {
+            if (localT < 1.0) {
+              const chars = Math.floor((localT / 0.85) * cmd1.length);
+              input = cmd1.slice(0, Math.max(0, chars));
+              caret = true;
+              if (localT >= 0.85) {
+                sendTapped = true;
+                ripple = { x: 92, y: 94.5, p: (localT - 0.85) / 0.15 };
+              }
+            } else {
+              msgs.push({ role: 'user', text: cmd1, time: '09:44', read: '已讀 20' });
+              if (localT < 1.45) {
+                msgs.push({ role: 'typing', label: '⚡ 解析靈線查詢意圖...', p: (localT - 1.0) / 0.45 });
+              } else {
+                msgs.push({
+                  role: 'bot',
+                  text: '🌿【王小明】靈線與下線資訊：\n🤝 介紹人：蔡松恩 · 🌾 世話人：官泰佑\n🌱 下線名單：1. 林新光  2. 張雅筑',
+                  link: 'https://shumei-2025.web.app/youth/lineage.html',
+                  model: 'gemini-4-hydrogen',
+                  time: '09:44'
+                });
+
+                if (localT >= 2.5 && localT < 3.2) {
+                  const chars = Math.floor(((localT - 2.5) / 0.55) * cmd2.length);
+                  input = cmd2.slice(0, Math.max(0, chars));
+                  caret = true;
+                  if (localT >= 3.05) {
+                    sendTapped = true;
+                    ripple = { x: 92, y: 94.5, p: (localT - 3.05) / 0.15 };
+                  }
+                } else if (localT >= 3.2) {
+                  msgs.push({ role: 'user', text: cmd2, time: '09:44', read: '已讀 20' });
+                  if (localT >= 3.45) {
+                    msgs.push({
+                      role: 'bot',
+                      text: '🔒 為保護個人隱私，查詢「王小明」的電話與通訊地址，請在 1 對 1 私聊向我查詢喔！',
+                      time: '09:44'
+                    });
+                  }
+                }
+              }
+            }
+          } else {
+            const rt = localT - 4.25;
+            msgs.push({ role: 'pill', accent: true, text: '✅ 切換至已認證幹部 1 對 1 私聊查詢' });
+            msgs.push({ role: 'user', text: cmd2, time: '09:44', read: '已讀' });
+            if (rt >= 0.4) {
+              msgs.push({
+                role: 'bot',
+                text: '👤【王小明】聯絡資訊（僅幹部可見）：\n📱 行動電話：0912-345-678\n☎️ 市內電話：02-2700-1234\n🏠 通訊地址：台北市大安區仁愛路...',
+                model: 'gemini-4-hydrogen',
+                time: '09:44'
+              });
+            }
+          }
+
+          return { room, input, caret, sendTapped, camTapped: false, ripple, msgs, drawer, push: null };
+        }
+      },
+      {
+        id: 5,
+        start: 24,
+        end: 30,
+        step: 'SCENARIO 05 / 08',
+        title: '🍑 桃子座談會口語登記與月度名單',
+        sub: '講一句對話立即建檔 ➜ 查詢「本月座談會」分日清單',
+        datePill: '桃子青年座談系統',
+        getState(localT) {
+          const room = { title: '👥 秀明青年部群組 (38)', modeLabel: '座談會同步', modeClass: 'mode-group', shield: false, time: '09:45' };
+          const cmd1 = '今天下午3點在中心跟王小明座談，目標下週帶朋友來淨靈';
+          const cmd2 = '本月座談會';
+
+          let input = '';
+          let caret = false;
+          let sendTapped = false;
+          let ripple = null;
+          let drawer = null;
+          const msgs = [];
+
+          if (localT < 1.2) {
+            const chars = Math.floor((localT / 1.05) * cmd1.length);
+            input = cmd1.slice(0, Math.max(0, chars));
+            caret = true;
+            if (localT >= 1.05) {
+              sendTapped = true;
+              ripple = { x: 92, y: 94.5, p: (localT - 1.05) / 0.15 };
+            }
+          } else {
+            msgs.push({ role: 'user', text: cmd1, time: '09:45', read: '已讀 15' });
+            if (localT < 1.7) {
+              msgs.push({ role: 'typing', label: '⚡ 自動推算相對日期並建立 seminars 紀錄...', p: (localT - 1.2) / 0.5 });
+            } else {
+              msgs.push({
+                role: 'bot',
+                text: '收到您的登記資訊！\n成員：王小明 · 日期：2026-11-20 15:00\n地點：中心 · 目標：下週帶朋友來淨靈\n已成功同步至網站紀錄！',
+                link: 'https://shumei-2025.web.app/youth/seminar.html',
+                model: 'gemini-4-hydrogen',
+                time: '09:45'
+              });
+
+              if (localT >= 2.9 && localT < 3.65) {
+                const chars = Math.floor(((localT - 2.9) / 0.6) * cmd2.length);
+                input = cmd2.slice(0, Math.max(0, chars));
+                caret = true;
+                if (localT >= 3.5) {
+                  sendTapped = true;
+                  ripple = { x: 92, y: 94.5, p: (localT - 3.5) / 0.15 };
+                }
+              } else if (localT >= 3.65) {
+                msgs.push({ role: 'user', text: cmd2, time: '09:45', read: '已讀 16' });
+                if (localT >= 4.0) {
+                  msgs.push({
+                    role: 'bot',
+                    text: '🍑【桃子座談會 11月】\n\n🔺11/15\n1.陳志明（蔡松恩、林心媛）\n\n🔺11/20\n2.王小明',
+                    time: '09:45'
+                  });
+                }
+                if (localT >= 4.85) {
+                  drawer = {
+                    p: Math.min(1, (localT - 4.85) / 0.35),
+                    url: 'shumei-2025.web.app/youth/seminar.html',
+                    badge: '✅ seminars 已寫入',
+                    html: `<div style="font-size:12px;">
+                      <div style="font-weight:800; color:#fff;">2026-11-20 · 王小明</div>
+                      <div style="color:#cbd5e1; margin-top:2px;">📍 中心 15:00 ｜ 🎯 下週帶朋友來淨靈</div>
+                    </div>`
+                  };
+                }
+              }
+            }
+          }
+
+          return { room, input, caret, sendTapped, camTapped: false, ripple, msgs, drawer, push: null };
+        }
+      },
+      {
+        id: 6,
+        start: 30,
+        end: 36,
+        step: 'SCENARIO 06 / 08',
+        title: '📅 近期活動快查與雙重自動排程推播',
+        sub: '隨時查近期日程 ➜ 每日 08:30 與每月 26 日定時主動提醒',
+        datePill: '活動追蹤 & 雲端排程',
+        getState(localT) {
+          const inCronPhase = localT >= 2.85;
+          const room = inCronPhase
+            ? { title: '💬 秀明小助理', modeLabel: '雲端排程自動推播', modeClass: 'mode-cron', shield: true, time: localT >= 4.4 ? '09:00' : '08:30' }
+            : { title: '💬 秀明小助理', modeLabel: '近期活動快查', modeClass: 'mode-private', shield: true, time: '09:46' };
+
+          const cmd1 = '近期活動';
+          let input = '';
+          let caret = false;
+          let sendTapped = false;
+          let ripple = null;
+          let push = null;
+          const msgs = [];
+
+          if (!inCronPhase) {
+            if (localT < 0.75) {
+              const chars = Math.floor((localT / 0.6) * cmd1.length);
+              input = cmd1.slice(0, Math.max(0, chars));
+              caret = true;
+              if (localT >= 0.6) {
+                sendTapped = true;
+                ripple = { x: 92, y: 94.5, p: (localT - 0.6) / 0.15 };
+              }
+            } else {
+              msgs.push({ role: 'user', text: cmd1, time: '09:46', read: '已讀' });
+              if (localT >= 1.05) {
+                msgs.push({
+                  role: 'bot',
+                  text: '📅【秀明近期活動與負責人日程表】\n\n1. 青少年淨靈交流會 🔥【今天】\n   📅 2026-11-20 14:00 · 台北中心\n   👤 負責人：✅ 蔡松恩 (已綁定 LINE)\n2. 自然農法市集準備會 ⚡【明天】\n   📅 2026-11-21 10:00 · 👤 ✅ 官泰佑',
+                  link: 'https://shumei-2025.web.app/activities/events.html',
+                  time: '09:46'
+                });
+              }
+            }
+          } else {
+            const rt = localT - 2.85;
+            msgs.push({ role: 'pill', accent: true, text: '⏰ Cloud Scheduler · 台北時間自動排程推播' });
+            msgs.push({
+              role: 'bot',
+              pushHighlight: true,
+              text: '☀️【每日 08:30 活動負責人自動提醒】\n蔡松恩 您好！您負責的「青少年淨靈交流會」就是 🔥今天 14:00 喔，預祝活動順利圓滿！',
+              time: '08:30'
+            });
+            if (rt >= 1.15) {
+              msgs.push({
+                role: 'bot',
+                pushHighlight: true,
+                text: '📆【每月 26 日 09:00 統籌規劃推播】\n下月活動負責人設定時間到了！並已彙整本月 3 則使用者升級建議請幹部評估。',
+                time: '26日 09:00'
+              });
+              push = {
+                p: Math.min(1, (rt - 1.15) / 0.35),
+                app: '秀明小助理 · 每月26日定時排程',
+                when: '09:00',
+                body: '📢 12月活動籌備＋使用者建議彙整已發送至幹部 LINE！'
+              };
+            }
+          }
+
+          return { room, input, caret, sendTapped, camTapped: false, ripple, msgs, drawer: null, push };
+        }
+      },
+      {
+        id: 7,
+        start: 36,
+        end: 42,
+        step: 'SCENARIO 07 / 08',
+        title: '📊 統計導引選單與群組防誤觸機制',
+        sub: '群組閒聊「還沒統計」安靜不打擾 ➜ 明確指令顯示 4 大選單',
+        datePill: '聰明過濾閒聊',
+        getState(localT) {
+          const room = { title: '👥 秀明青年部群組 (38)', modeLabel: '群組防誤觸', modeClass: 'mode-group', shield: false, time: '09:47' };
+          const cmd1 = '這週報名人數我還沒統計，晚點彙整給大家！';
+          const cmd2 = '@Shumei Helper 統計';
+
+          let input = '';
+          let caret = false;
+          let sendTapped = false;
+          let ripple = null;
+          const msgs = [];
+
+          if (localT < 1.15) {
+            const chars = Math.floor((localT / 1.0) * cmd1.length);
+            input = cmd1.slice(0, Math.max(0, chars));
+            caret = true;
+            if (localT >= 1.0) {
+              sendTapped = true;
+              ripple = { x: 92, y: 94.5, p: (localT - 1.0) / 0.15 };
+            }
+          } else {
+            msgs.push({ role: 'user', text: cmd1, time: '09:47', read: '已讀 22' });
+            if (localT >= 1.5) {
+              msgs.push({
+                role: 'silent',
+                text: '🤫 智慧偵測為群組一般閒聊（非統計查詢指令）\n小助理保持安靜不誤發座談名單・零 Token 浪費'
+              });
+            }
+
+            if (localT >= 2.75 && localT < 3.7) {
+              const chars = Math.floor(((localT - 2.75) / 0.8) * cmd2.length);
+              input = cmd2.slice(0, Math.max(0, chars));
+              caret = true;
+              if (localT >= 3.55) {
+                sendTapped = true;
+                ripple = { x: 92, y: 94.5, p: (localT - 3.55) / 0.15 };
+              }
+            } else if (localT >= 3.7) {
+              msgs.push({ role: 'user', text: cmd2, time: '09:47', read: '已讀 22' });
+              if (localT >= 4.0) {
+                msgs.push({
+                  role: 'bot',
+                  text: '📊【秀明小助理 統計與查詢導引】\n\n請問您想查看哪一項統計或名單呢？\n1. 🙏 輸入「淨靈統計」：全會與個人累積\n2. 🍑 輸入「本月座談會」：當月座談日程\n3. 📅 輸入「近期活動」：近期活動與負責人\n4. 🌿 輸入「介紹人 王小明」：靈線與聯絡',
+                  time: '09:47'
+                });
+              }
+            }
+          }
+
+          return { room, input, caret, sendTapped, camTapped: false, ripple, msgs, drawer: null, push: null };
+        }
+      },
+      {
+        id: 8,
+        start: 42,
+        end: 48,
+        step: 'SCENARIO 08 / 08',
+        title: '💡 許願反饋池、AI 自動分類與上線回訪閉環',
+        sub: '一句「建議：…」自動歸檔 ➜ 功能上線主動發私訊給原提議者',
+        datePill: '共創持續進化閉環',
+        getState(localT) {
+          const room = { title: '💬 秀明小助理', modeLabel: '許願回訪閉環', modeClass: 'mode-private', shield: true, time: '09:48' };
+          const cmd1 = '建議：希望能查詢這個月有誰還沒完成淨靈打卡';
+
+          let input = '';
+          let caret = false;
+          let sendTapped = false;
+          let ripple = null;
+          let drawer = null;
+          let push = null;
+          const msgs = [];
+
+          if (localT < 1.15) {
+            const chars = Math.floor((localT / 1.0) * cmd1.length);
+            input = cmd1.slice(0, Math.max(0, chars));
+            caret = true;
+            if (localT >= 1.0) {
+              sendTapped = true;
+              ripple = { x: 92, y: 94.5, p: (localT - 1.0) / 0.15 };
+            }
+          } else {
+            msgs.push({ role: 'user', text: cmd1, time: '09:48', read: '已讀' });
+            if (localT < 1.65) {
+              msgs.push({ role: 'typing', label: '⚡ Gemini 自動分類打標籤 ➜ system_feedbacks...', p: (localT - 1.15) / 0.5 });
+            } else {
+              msgs.push({
+                role: 'bot',
+                text: '📝 感謝您的寶貴反饋！\n\n小助理已為您記錄此項需求（分類標籤：【淨靈統計】），管理員將於每月 26 日評估更新～🙏',
+                model: 'gemini-4-hydrogen',
+                time: '09:48'
+              });
+
+              if (localT >= 3.0) {
+                msgs.push({
+                  role: 'pill',
+                  accent: true,
+                  text: '🚀 開發完成！執行 resolve_feedback.js 自動結案並回訪原提議者'
+                });
+              }
+              if (localT >= 3.55) {
+                msgs.push({
+                  role: 'bot',
+                  pushHighlight: true,
+                  text: '🎉 林心媛 您好！感謝您先前的寶貴建議！\n\n您提議的「淨靈統計分頁功能」已經正式完成並升級上線囉，歡迎現在就傳送訊息體驗看看！✨',
+                  time: '數日後'
+                });
+                push = {
+                  p: Math.min(1, (localT - 3.55) / 0.35),
+                  app: '秀明小助理 · 功能上線主動通知',
+                  when: '剛剛',
+                  body: '🎉 您的許願「淨靈統計查詢」已升級上線，快來體驗！'
+                };
+              }
+              if (localT >= 4.45) {
+                drawer = {
+                  p: Math.min(1, (localT - 4.45) / 0.35),
+                  url: 'system_feedbacks · resolve_feedback.js',
+                  badge: '🔁 Close-the-Loop 完成',
+                  html: `<div style="display:flex; justify-content:space-between; align-items:center; font-size:12px;">
+                    <div><strong style="color:#fff;">建議單狀態：pending ➜ completed</strong><div style="color:#94a3b8; font-size:11px;">已自動透過 LINE Messaging API 私訊回訪提議者：林心媛</div></div>
+                    <span style="color:#6ee7b7; font-weight:800;">NOTIFIED ✅</span>
+                  </div>`
+                };
+              }
+            }
+          }
+
+          return { room, input, caret, sendTapped, camTapped: false, ripple, msgs, drawer, push };
+        }
+      }
+    ];
+
+    const els = {
+      statusTime: document.getElementById('status-time'),
+      chatShield: document.getElementById('chat-shield'),
+      chatTitle: document.getElementById('chat-title'),
+      chatModeTag: document.getElementById('chat-mode-tag'),
+      bannerStep: document.getElementById('banner-step'),
+      bannerClock: document.getElementById('banner-clock'),
+      bannerTitle: document.getElementById('banner-title'),
+      bannerSub: document.getElementById('banner-sub'),
+      bannerProgress: document.getElementById('banner-progress'),
+      iosPush: document.getElementById('ios-push'),
+      pushApp: document.getElementById('push-app'),
+      pushWhen: document.getElementById('push-when'),
+      pushBody: document.getElementById('push-body'),
+      chatViewport: document.getElementById('chat-viewport'),
+      webDrawer: document.getElementById('web-drawer'),
+      drawerUrl: document.getElementById('drawer-url'),
+      drawerBadge: document.getElementById('drawer-badge'),
+      drawerContent: document.getElementById('drawer-content'),
+      fingerRipple: document.getElementById('finger-ripple'),
+      btnCam: document.getElementById('btn-cam'),
+      inputText: document.getElementById('input-text'),
+      inputCaret: document.getElementById('input-caret'),
+      btnSend: document.getElementById('btn-send'),
+      sidebarList: document.getElementById('sidebar-list'),
+      btnPlayToggle: document.getElementById('btn-play-toggle'),
+      btnRestart: document.getElementById('btn-restart')
+    };
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+
+    function fmtClock(t) {
+      const s = Math.min(48, Math.max(0, Math.floor(t)));
+      return `00:${String(s).padStart(2, '0')} / 00:48`;
+    }
+
+    let activeScenarioId = null;
+    let lastMessagesHtml = '';
+    let lastDrawerHtml = '';
+
+    // 決定論時間軸渲染器：給定任意秒數 t (0..48)，精準繪製完整畫面狀態
+    window.setSimTime = function setSimTime(tRaw) {
+      const t = Math.max(0, Math.min(TOTAL_DURATION - 0.001, tRaw));
+      const sc = SCENARIOS.find(s => t >= s.start && t < s.end) || SCENARIOS[SCENARIOS.length - 1];
+      const localT = t - sc.start;
+      const state = sc.getState(localT);
+
+      // Update Banner & Room Header
+      els.statusTime.textContent = state.room.time || '09:41';
+      els.chatTitle.textContent = state.room.title;
+      els.chatShield.style.display = state.room.shield ? 'inline-flex' : 'none';
+      els.chatModeTag.textContent = state.room.modeLabel;
+      els.chatModeTag.className = `nav-mode-tag ${state.room.modeClass}`;
+
+      els.bannerStep.textContent = sc.step;
+      els.bannerClock.textContent = fmtClock(t);
+      els.bannerTitle.textContent = sc.title;
+      els.bannerSub.textContent = sc.sub;
+      els.bannerProgress.style.width = `${((t / TOTAL_DURATION) * 100).toFixed(2)}%`;
+
+      // Highlight Sidebar item if active changed
+      if (activeScenarioId !== sc.id) {
+        activeScenarioId = sc.id;
+        document.querySelectorAll('.sidebar-btn').forEach(b => {
+          b.classList.toggle('is-active', Number(b.dataset.id) === sc.id);
+        });
+      }
+
+      // Input box & Toolbar icons
+      if (state.input && state.input.length > 0) {
+        els.inputText.textContent = state.input;
+        els.inputText.classList.remove('input-placeholder');
+      } else {
+        els.inputText.textContent = '輸入訊息...';
+        els.inputText.classList.add('input-placeholder');
+      }
+      els.inputCaret.style.opacity = state.caret && (Math.floor(t * 4) % 2 === 0) ? '1' : '0';
+      els.btnSend.classList.toggle('is-tapped', Boolean(state.sendTapped));
+      els.btnCam.classList.toggle('is-active', Boolean(state.camTapped));
+
+      // Finger Tap Ripple
+      if (state.ripple) {
+        const rp = Math.max(0, Math.min(1, state.ripple.p));
+        els.fingerRipple.style.left = `${state.ripple.x}%`;
+        els.fingerRipple.style.top = `${state.ripple.y}%`;
+        els.fingerRipple.style.transform = `translate(-50%, -50%) scale(${0.4 + rp * 0.9})`;
+        els.fingerRipple.style.opacity = String(1 - rp * 0.85);
+      } else {
+        els.fingerRipple.style.opacity = '0';
+      }
+
+      // iOS Push Banner
+      if (state.push) {
+        const ep = 1 - Math.pow(1 - state.push.p, 3);
+        els.iosPush.style.opacity = String(ep);
+        els.iosPush.style.transform = `translateY(${(1 - ep) * -28}px)`;
+        els.pushApp.textContent = state.push.app;
+        els.pushWhen.textContent = state.push.when;
+        els.pushBody.textContent = state.push.body;
+      } else {
+        els.iosPush.style.opacity = '0';
+        els.iosPush.style.transform = 'translateY(-28px)';
+      }
+
+      // Web Sync Bottom Drawer
+      if (state.drawer) {
+        const dp = 1 - Math.pow(1 - state.drawer.p, 3);
+        els.webDrawer.style.opacity = String(dp);
+        els.webDrawer.style.transform = `translate3d(0, ${(1 - dp) * 34}px, 0)`;
+        els.drawerUrl.textContent = `🌐 ${state.drawer.url}`;
+        els.drawerBadge.textContent = state.drawer.badge;
+        if (state.drawer.html !== lastDrawerHtml) {
+          lastDrawerHtml = state.drawer.html;
+          els.drawerContent.innerHTML = state.drawer.html;
+        }
+      } else {
+        els.webDrawer.style.opacity = '0';
+        els.webDrawer.style.transform = 'translate3d(0, 34px, 0)';
+      }
+
+      // Render Chat Messages (skip DOM rewrite if unchanged)
+      const messagesHtml = [
+        `<div class="sys-pill">${escapeHtml(sc.datePill)}</div>`,
+        ...state.msgs.map((m, idx) => {
+          if (m.role === 'pill') {
+            return `<div class="sys-pill ${m.accent ? 'sys-pill-accent' : ''}">${escapeHtml(m.text)}</div>`;
+          }
+          if (m.role === 'silent') {
+            return `<div class="sys-pill-silent">${escapeHtml(m.text).replace(/\n/g, '<br>')}</div>`;
+          }
+          if (m.role === 'user') {
+            return `<div class="msg-row user">
+              <div class="msg-meta"><span class="read-flag">${escapeHtml(m.read || '已讀')}</span><span>${escapeHtml(m.time || '')}</span></div>
+              <div class="user-bubble">${escapeHtml(m.text)}</div>
+            </div>`;
+          }
+          if (m.role === 'ocr_photo') {
+            const beam = m.scanY !== null
+              ? `<div class="ocr-beam" style="top:${Math.min(96, Math.max(4, m.scanY)).toFixed(1)}%;"></div>`
+              : '';
+            return `<div class="msg-row user">
+              <div class="msg-meta"><span class="read-flag">${escapeHtml(m.read || '已讀')}</span><span>${escapeHtml(m.time || '')}</span></div>
+              <div class="photo-bubble">
+                ${beam}
+                <div class="photo-form-title">神慈秀明會 入信願書</div>
+                <div class="photo-form-row"><strong>姓名：</strong>林新光</div>
+                <div class="photo-form-row"><strong>入信日：</strong>民國115年11月20日</div>
+                <div class="photo-form-row"><strong>介紹人：</strong>陳志明</div>
+                <div class="photo-form-row"><strong>世話人：</strong>王美玲</div>
+                <div class="photo-form-row"><strong>電話：</strong>0912-345-678</div>
+              </div>
+            </div>`;
+          }
+          if (m.role === 'typing') {
+            const phase = Math.floor((m.p || 0) * 9);
+            const d1 = phase % 3 === 0 ? 1 : 0.35;
+            const d2 = phase % 3 === 1 ? 1 : 0.35;
+            const d3 = phase % 3 === 2 ? 1 : 0.35;
+            const shimmerPos = -100 + ((m.p || 0) * 200);
+            return `<div class="msg-row bot">
+              <div class="bot-avatar">秀</div>
+              <div class="bot-col">
+                <span class="bot-name">秀明小助理</span>
+                <div class="typing-bubble">
+                  <div class="typing-dots-row">
+                    <span class="dot-pulse" style="opacity:${d1};"></span>
+                    <span class="dot-pulse" style="opacity:${d2};"></span>
+                    <span class="dot-pulse" style="opacity:${d3};"></span>
+                    <span style="font-size:11.5px; color:#cbd5e1;">${escapeHtml(m.label)}</span>
+                  </div>
+                  <div class="shimmer-strip" style="background-position:${shimmerPos.toFixed(0)}% 0;"></div>
+                </div>
+              </div>
+            </div>`;
+          }
+          if (m.role === 'bot') {
+            const linkHtml = m.link
+              ? `\n<span class="bot-link ${m.linkTapped ? 'is-tapped' : ''}">${escapeHtml(m.link)}</span>`
+              : '';
+            const modelHtml = m.model
+              ? `<span class="model-badge">⚡ 運算模型：${escapeHtml(m.model)}</span>`
+              : '';
+            return `<div class="msg-row bot">
+              <div class="bot-avatar">秀</div>
+              <div class="bot-col">
+                <span class="bot-name">秀明小助理</span>
+                <div class="bot-bubble-wrap">
+                  <div class="bot-bubble ${m.pushHighlight ? 'push-highlight' : ''}">${escapeHtml(m.text)}${linkHtml}${modelHtml}</div>
+                  <div class="msg-meta"><span>${escapeHtml(m.time || '')}</span></div>
+                </div>
+              </div>
+            </div>`;
+          }
+          return '';
+        })
+      ].join('');
+
+      if (messagesHtml !== lastMessagesHtml) {
+        lastMessagesHtml = messagesHtml;
+        els.chatViewport.innerHTML = messagesHtml;
+      }
+      els.chatViewport.scrollTop = els.chatViewport.scrollHeight;
+    };
+
+    // Populate desktop sidebar scenario selector
+    SCENARIOS.forEach(s => {
+      const btn = document.createElement('button');
+      btn.className = 'sidebar-btn';
+      btn.dataset.id = String(s.id);
+      btn.innerHTML = `<div style="font-weight:800; color:#fff;">${escapeHtml(s.title)}</div><div style="font-size:11px; color:#94a3b8; margin-top:2px;">${escapeHtml(s.sub)}</div>`;
+      btn.onclick = () => {
+        simTime = s.start + 0.05;
+        window.setSimTime(simTime);
+      };
+      els.sidebarList.appendChild(btn);
+    });
+
+    // Live autoplay loop for interactive browser viewing (overridden by headless frame recorder calling setSimTime)
+    let isPlaying = true;
+    let simTime = 0;
+    let lastTs = performance.now();
+    window.__MANUAL_RENDER__ = false;
+
+    els.btnPlayToggle.onclick = () => {
+      isPlaying = !isPlaying;
+      els.btnPlayToggle.textContent = isPlaying ? '⏸ 暫停輪播' : '▶ 繼續播放';
+      lastTs = performance.now();
+    };
+    els.btnRestart.onclick = () => {
+      simTime = 0;
+      isPlaying = true;
+      els.btnPlayToggle.textContent = '⏸ 暫停輪播';
+      window.setSimTime(0);
+    };
+
+    function loop(now) {
+      if (!window.__MANUAL_RENDER__ && isPlaying) {
+        const dt = Math.min(0.1, (now - lastTs) / 1000);
+        simTime = (simTime + dt) % TOTAL_DURATION;
+        window.setSimTime(simTime);
+      }
+      lastTs = now;
+      requestAnimationFrame(loop);
+    }
+
+    window.setSimTime(0);
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

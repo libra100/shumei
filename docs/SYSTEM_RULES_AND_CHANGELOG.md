@@ -66,10 +66,12 @@
 ---
 
 ### 6. Gemini AI 運算模型優先權與透明標記規則
+- **SDK 與 API 介面**：
+  - 採用官方現行 `@google/genai` SDK 與 **Interactions API**，並依任務複雜度配置 `thinking_level`（圖片 OCR 與活動日程解析為 `medium`，其餘一般文字解析為 `low`）。
 - **優先順序**：
-  1. 首選：`gemini-3.8-flash`（最新高智商、高速推理模型）
-  2. 備援一：`gemini-3.5-flash-lite`（極速輕量模型）
-  3. 備援二：`gemini-2.5-flash`（高穩定備援）
+  1. 首選：`gemini-4-hydrogen`（Gemini 4 主力模型，兼具速度、準確度與多模態 OCR 表現）
+  2. 備援一：`gemini-3.8-flash`（第 3.8 代高穩定備援）
+  3. 備援二：`gemini-3.5-flash-lite`（極速輕量保底模型）
 - **透明度規範**：
   - 所有由 AI 模型運算生成的對話回覆，末尾必須附加：`⚡ 運算模型：<使用的模型名稱>`。
 

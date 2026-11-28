@@ -139,6 +139,14 @@ runTest("isActivityAssignIntent: 辨識補設定／變更負責人且不與活�
   assert.strictEqual(isActivityCreateIntent("設定負責人 12/5 種子交換會 松恩", true), false);
 });
 
+runTest("isActivityCreateIntent: 支援「12月活動」簡寫多日清單（私聊與群組）", () => {
+  const realMsg = "12月活動\n12/4、12、24百淨靈\n12/13、30奉仕隊\n12/18市集—士林\n12/25市集—雙連\n12/27光之餐桌—台中";
+  assert.strictEqual(isActivityCreateIntent(realMsg, true), true);
+  assert.strictEqual(isActivityCreateIntent(realMsg, false), true);
+  assert.strictEqual(normalizeActivityCategory("", "光之餐桌—台中"), "自然農法");
+  assert.strictEqual(normalizeActivityCategory("", "市集—士林"), "自然農法");
+});
+
 runTest("matchTargetActivity: 依標題與日期比對既有活動（支援部分標題或精確日期）", () => {
   const eventsList = [
     { id: "e1", data: { title: "2026全國種子交換會", startTime: "2026-12-05T10:00" } },

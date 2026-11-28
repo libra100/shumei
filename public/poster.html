@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LINE AI 智能助理 - 宣傳海報</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #0b0f17;
+      color: #f8fafc;
+    }
+    .line-green {
+      color: #06c755;
+    }
+    .bg-line-green {
+      background-color: #06c755;
+    }
+    .line-glow {
+      box-shadow: 0 0 50px -10px rgba(6, 199, 85, 0.35);
+    }
+    .glass-card {
+      background: rgba(255, 255, 255, 0.04);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .glass-card-hover {
+      transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .glass-card-hover:hover {
+      transform: translateY(-4px) scale(1.01);
+      border-color: rgba(6, 199, 85, 0.4);
+      box-shadow: 0 16px 32px -8px rgba(6, 199, 85, 0.2);
+    }
+    .gradient-text {
+      background: linear-gradient(135deg, #ffffff 20%, #a7f3d0 60%, #06c755 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .mesh-bg {
+      background-image: 
+        radial-gradient(at 10% 15%, rgba(6, 199, 85, 0.18) 0px, transparent 50%),
+        radial-gradient(at 90% 20%, rgba(14, 165, 233, 0.15) 0px, transparent 50%),
+        radial-gradient(at 50% 85%, rgba(16, 185, 129, 0.12) 0px, transparent 50%);
+    }
+    @page {
+      size: 11in 20in;
+      margin: 0;
+    }
+    @media print {
+      html, body {
+        width: 11in !important;
+        margin: 0 auto !important;
+        padding: 0 !important;
+        background-color: #0b0f17 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      body {
+        display: flex !important;
+        justify-content: center !important;
+        align-items: flex-start !important;
+      }
+      .poster-container {
+        border-radius: 0 !important;
+        border: none !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        box-shadow: none !important;
+        padding: 3rem 4rem !important;
+      }
+    }
+  </style>
+</head>
+<body class="mesh-bg min-h-screen py-10 px-4 flex justify-center items-center">
+
+  <!-- 海報畫布 (直式比例 4:5 或 A4/A3 風格) -->
+  <div class="poster-container w-full max-w-3xl glass-card rounded-3xl p-8 md:p-12 relative overflow-hidden line-glow border border-slate-800">
+    
+    <!-- 頂部裝飾光暈 -->
+    <div class="absolute -top-24 -left-24 w-72 h-72 bg-emerald-500/20 rounded-full blur-3xl pointer-events-none"></div>
+    <div class="absolute -bottom-24 -right-24 w-80 h-80 bg-teal-500/20 rounded-full blur-3xl pointer-events-none"></div>
+
+    <!-- 頂部標籤 -->
+    <div class="flex items-center justify-between border-b border-slate-800/80 pb-6 mb-8">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-xl bg-line-green flex items-center justify-center font-black text-slate-950 text-lg shadow-lg shadow-emerald-500/30">
+          L
+        </div>
+        <span class="text-xs md:text-sm font-bold tracking-widest text-slate-300 uppercase">
+          AI Assistant Solution
+        </span>
+      </div>
+      <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        免下載 App • 零學習成本
+      </span>
+    </div>
+
+    <!-- 主標題區 -->
+    <div class="text-center mb-8">
+      <p class="text-emerald-400 font-bold text-sm md:text-base tracking-wider mb-3 uppercase">
+        別再花幾十萬開發沒人載的 App！
+      </p>
+      <h1 class="text-3xl md:text-5xl font-black tracking-tight leading-tight mb-4 gradient-text">
+        打造你的 24 小時<br>LINE 智能進化助理
+      </h1>
+      <p class="text-slate-400 text-sm md:text-base max-w-xl mx-auto leading-relaxed">
+        聽得懂人話、自動整理顧客許願池，並在功能上線瞬間<strong class="text-emerald-300">主動發私訊回訪通知</strong>。專為店家、社團、課程主辦與團隊量身打造！
+      </p>
+    </div>
+
+    <!-- 3D 概念圖視覺與對話演示並排展示 -->
+    <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-center mb-10">
+      
+      <!-- 左側：AI 生成之 3D 主視覺海報圖 -->
+      <div class="md:col-span-5 rounded-2xl overflow-hidden border border-emerald-500/30 shadow-xl shadow-emerald-500/10 group relative">
+        <img 
+          src="./line_ai_assistant_poster_1793759994055.jpg" 
+          alt="LINE AI 智能助理 3D 主視覺" 
+          class="w-full h-auto object-cover transform transition-transform duration-500 group-hover:scale-105"
+        />
+        <div class="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-transparent flex items-end p-4">
+          <span class="text-[11px] font-semibold text-emerald-300 bg-slate-950/70 px-2.5 py-1 rounded-full border border-emerald-500/20 backdrop-blur-sm">
+            ✨ 3D 視覺渲染概念圖
+          </span>
+        </div>
+      </div>
+
+      <!-- 右側：LINE 對話實機演示卡片 -->
+      <div class="md:col-span-7 bg-slate-900/90 rounded-2xl p-4 md:p-5 border border-slate-700/60 shadow-2xl relative">
+        <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-800 text-xs text-slate-400">
+          <div class="flex items-center gap-2">
+            <div class="w-6 h-6 rounded-full bg-line-green flex items-center justify-center text-slate-950 font-bold text-[10px]">AI</div>
+            <span class="font-semibold text-slate-200">品牌專屬小助理</span>
+            <span class="bg-emerald-500/20 text-emerald-300 text-[10px] px-1.5 py-0.5 rounded font-mono">24H 在線</span>
+          </div>
+          <span>剛剛</span>
+        </div>
+
+        <!-- 對話氣泡串流 -->
+        <div class="space-y-3 text-xs md:text-sm">
+          <!-- 客人許願 -->
+          <div class="flex justify-end">
+            <div class="bg-emerald-600 text-white rounded-2xl rounded-tr-xs px-3.5 py-2 max-w-[85%] shadow-sm">
+              請問以後有機會支援「超商取貨」或開「週末體驗班」嗎？🙋
+            </div>
+          </div>
+
+          <!-- AI 秒讀並歸納 -->
+          <div class="flex justify-start">
+            <div class="bg-slate-800 text-slate-200 rounded-2xl rounded-tl-xs px-3.5 py-2.5 max-w-[90%] border border-slate-700/60">
+              <p class="text-emerald-400 font-semibold mb-1 flex items-center gap-1">
+                <span>📝 需求已記錄入庫！</span>
+                <span class="bg-slate-700 text-slate-300 text-[10px] px-1 rounded font-normal">自動分類：服務升級</span>
+              </p>
+              <p class="text-slate-300 leading-snug">
+                已將您的提議列入團隊評估清單，我們會在月底會議統一規劃！感謝您讓服務更完善～🙏
+              </p>
+            </div>
+          </div>
+
+          <!-- 殺手級功能：上線自動回推 -->
+          <div class="flex justify-start pt-1">
+            <div class="bg-gradient-to-r from-emerald-950/70 to-slate-800/90 text-slate-200 rounded-2xl rounded-tl-xs px-3.5 py-2.5 max-w-[95%] border border-emerald-500/30 relative">
+              <span class="absolute -top-2 right-3 bg-emerald-500 text-slate-950 font-bold text-[9px] px-2 py-0.5 rounded-full shadow-sm">
+                ✨ 功能上線自動推播通知
+              </span>
+              <p class="text-amber-300 font-bold mb-1">🎉 感謝您先前的寶貴建議！</p>
+              <p class="text-slate-300 leading-snug text-xs">
+                您許願的「超商取貨」與「週末體驗班」正式上線囉！誠摯感謝您的回饋，點此立即搶先體驗 👉
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 四大核心功能卡片 (2x2 Grid) -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-10">
+      
+      <!-- 功能 1 -->
+      <div class="glass-card p-4 rounded-xl border border-slate-800 glass-card-hover">
+        <div class="flex items-start gap-3">
+          <div class="text-2xl p-2.5 rounded-lg bg-emerald-500/10 text-emerald-400">💡</div>
+          <div>
+            <h3 class="font-bold text-slate-100 text-sm md:text-base mb-1">自帶進化許願池</h3>
+            <p class="text-slate-400 text-xs leading-relaxed">
+              成員隨口提的需求，AI 自動標籤歸檔。功能一做好，系統自動私訊回訪通知提議者！
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 功能 2 -->
+      <div class="glass-card p-4 rounded-xl border border-slate-800 glass-card-hover">
+        <div class="flex items-start gap-3">
+          <div class="text-2xl p-2.5 rounded-lg bg-sky-500/10 text-sky-400">📷</div>
+          <div>
+            <h3 class="font-bold text-slate-100 text-sm md:text-base mb-1">紙本/收據拍照秒建檔</h3>
+            <p class="text-slate-400 text-xs leading-relaxed">
+              報名表、收據、發票拍張照，OCR 秒讀關鍵欄位，自動存入雲端試算表，告別手動輸入。
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 功能 3 -->
+      <div class="glass-card p-4 rounded-xl border border-slate-800 glass-card-hover">
+        <div class="flex items-start gap-3">
+          <div class="text-2xl p-2.5 rounded-lg bg-indigo-500/10 text-indigo-400">📅</div>
+          <div>
+            <h3 class="font-bold text-slate-100 text-sm md:text-base mb-1">活動與預約定時提醒</h3>
+            <p class="text-slate-400 text-xs leading-relaxed">
+              活動前自動推播叮嚀負責人與學員，支援口語登記與日期快查，重要日程再也不漏接。
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 功能 4 -->
+      <div class="glass-card p-4 rounded-xl border border-slate-800 glass-card-hover">
+        <div class="flex items-start gap-3">
+          <div class="text-2xl p-2.5 rounded-lg bg-amber-500/10 text-amber-400">🧠</div>
+          <div>
+            <h3 class="font-bold text-slate-100 text-sm md:text-base mb-1">專屬 24H 品牌知識庫</h3>
+            <p class="text-slate-400 text-xs leading-relaxed">
+              不再死板按按鈕！自然對話解答常見疑問、收費與流程，讓管理員從重複回覆中解脫。
+            </p>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- 底部行動呼籲 (CTA Banner) -->
+    <div class="bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 rounded-2xl p-6 text-slate-950 flex flex-col md:flex-row items-center justify-between gap-6 shadow-xl">
+      <div>
+        <span class="inline-block px-2.5 py-0.5 rounded-full bg-slate-950/20 text-slate-950 font-bold text-xs mb-2">
+          🚀 快速導入 • 3-7 天無痛上線
+        </span>
+        <h4 class="text-xl md:text-2xl font-black tracking-tight text-white">
+          為您的品牌與團隊，打造第一座專屬 AI 助理
+        </h4>
+        <p class="text-emerald-100 text-xs md:text-sm mt-1">
+          適合：門市店家、社團協會、線上課程、活動主辦、中小型企業團隊
+        </p>
+      </div>
+
+      <!-- 假 QR Code / 行動按鈕 -->
+      <div class="flex flex-col items-center shrink-0">
+        <div class="w-20 h-20 bg-white p-1.5 rounded-xl shadow-md flex items-center justify-center">
+          <!-- 示意 QR Code SVG -->
+          <svg class="w-full h-full text-slate-900" viewBox="0 0 100 100" fill="currentColor">
+            <rect x="5" y="5" width="28" height="28" rx="4" />
+            <rect x="10" y="10" width="18" height="18" fill="white" />
+            <rect x="13" y="13" width="12" height="12" />
+            <rect x="67" y="5" width="28" height="28" rx="4" />
+            <rect x="72" y="10" width="18" height="18" fill="white" />
+            <rect x="75" y="13" width="12" height="12" />
+            <rect x="5" y="67" width="28" height="28" rx="4" />
+            <rect x="10" y="72" width="18" height="18" fill="white" />
+            <rect x="13" y="75" width="12" height="12" />
+            <circle cx="50" cy="50" r="8" />
+            <rect x="42" y="12" width="16" height="6" />
+            <rect x="42" y="82" width="16" height="6" />
+            <rect x="80" y="42" width="8" height="16" />
+            <rect x="12" y="42" width="8" height="16" />
+            <circle cx="65" cy="65" r="5" />
+          </svg>
+        </div>
+        <span class="text-[11px] font-bold text-white mt-1.5 tracking-wide">
+          掃碼免費體驗 Demo
+        </span>
+      </div>
+    </div>
+
+    <!-- 頁尾宣告 -->
+    <div class="text-center text-slate-500 text-xs mt-6">
+      © 2026 AI Assistant Studio. Empowering Communities & Businesses with Smart LINE Automation.
+    </div>
+
+  </div>
+
+</body>
+</html>

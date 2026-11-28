@@ -2,7 +2,7 @@
   "name": "functions",
   "description": "Cloud Functions for Firebase",
   "scripts": {
-    "test": "node test/test_reminders.js && node test/test_name_resolver.js && node test/test_auth_handlers.js && node test/test_activity_parser.js",
+    "test": "node test/test_reminders.js && node test/test_name_resolver.js && node test/test_auth_handlers.js && node test/test_activity_parser.js && node test/test_gemini_client.js && node test/test_ocr_helpers.js",
     "serve": "firebase serve --only functions",
     "shell": "firebase functions:shell",
     "start": "npm run shell",
@@ -15,7 +15,7 @@
   "main": "index.js",
   "dependencies": {
     "@google-cloud/pubsub": "^5.3.1",
-    "@google/generative-ai": "^0.21.0",
+    "@google/genai": "^3.6.1",
     "@line/bot-sdk": "^9.5.1",
     "firebase-admin": "^12.1.0",
     "firebase-functions": "^5.0.1",

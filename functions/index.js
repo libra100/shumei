@@ -7,7 +7,17 @@ const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
 const crypto = require("crypto");
 const { messagingApi } = require("@line/bot-sdk");
-const { GoogleGenerativeAI, SchemaType } = require("@google/generative-ai");
+const {
+  createGeminiClient,
+  callGeminiSafe,
+  parseGeminiJson,
+  ADMISSION_OCR_CONFIG,
+  JYOREI_LOG_CONFIG,
+  LINEAGE_QUERY_CONFIG,
+  SEMINAR_PARSE_CONFIG,
+  ACTIVITY_CREATE_CONFIG,
+  ACTIVITY_ASSIGN_CONFIG
+} = require("./geminiClient");
 const { PubSub } = require("@google-cloud/pubsub");
 const {
   getTaipeiDate,
@@ -38,7 +48,15 @@ const {
 const {
   detectImageMimeType,
   normalizeAdmissionDate,
-  getTodayTaipeiDateStr
+  getTodayTaipeiDateStr,
+  cleanPersonName,
+  normalizeMobilePhone,
+  normalizeLandlineTel,
+  normalizeAddress,
+  resolveAdmissionPart,
+  alignNameToMemberBook,
+  findDuplicateMember,
+  inferMemberLeader
 } = require("./ocrHelpers");
 
 admin.initializeApp();
@@ -89,197 +107,6 @@ exports.lineWebhook = onRequest(
     }
   }
 );
-
-// Structured Output (JSON Schema) 設定：確保 Gemini 100% 回傳合法 JSON
-const ADMISSION_OCR_CONFIG = {
-  responseMimeType: "application/json",
-  responseSchema: {
-    type: SchemaType.OBJECT,
-    properties: {
-      isAdmissionForm: { type: SchemaType.BOOLEAN, description: "照片內容是否為入信願書" },
-      name: { type: SchemaType.STRING, nullable: true, description: "入信者姓名" },
-      joinDate: { type: SchemaType.STRING, nullable: true, description: "入信日期 YYYY-MM-DD" },
-      born: { type: SchemaType.STRING, nullable: true, description: "出生年月日 YYYY-MM-DD" },
-      guide: {
-        type: SchemaType.ARRAY,
-        items: { type: SchemaType.STRING },
-        nullable: true,
-        description: "介紹人姓名字串陣列"
-      },
-      sewajin: { type: SchemaType.STRING, nullable: true, description: "世話人" },
-      adress: { type: SchemaType.STRING, nullable: true, description: "通訊地址" },
-      phone: { type: SchemaType.STRING, nullable: true, description: "行動電話" },
-      tel: { type: SchemaType.STRING, nullable: true, description: "市話/家用電話" },
-      note: { type: SchemaType.STRING, nullable: true, description: "備註或其他文字，如助教師" },
-      unclearFields: {
-        type: SchemaType.ARRAY,
-        items: { type: SchemaType.STRING },
-        nullable: true,
-        description: "字跡模糊或空白而無法確認的欄位名稱陣列"
-      },
-      reply: { type: SchemaType.STRING, nullable: true, description: "若非入信願書，簡短友善告知" }
-    },
-    required: ["isAdmissionForm"]
-  }
-};
-
-const JYOREI_LOG_CONFIG = {
-  responseMimeType: "application/json",
-  responseSchema: {
-    type: SchemaType.OBJECT,
-    properties: {
-      isJyoreiLog: { type: SchemaType.BOOLEAN, description: "是否為淨靈/施光打卡紀錄" },
-      believerCount: { type: SchemaType.INTEGER, nullable: true, description: "信徒人次，預設0" },
-      nonBelieverCount: { type: SchemaType.INTEGER, nullable: true, description: "未信徒人次，預設0" },
-      totalCount: { type: SchemaType.INTEGER, nullable: true, description: "總人次" },
-      targetNames: {
-        type: SchemaType.ARRAY,
-        items: { type: SchemaType.STRING },
-        nullable: true,
-        description: "施光對象名字陣列"
-      },
-      date: { type: SchemaType.STRING, nullable: true, description: "日期 YYYY-MM-DD" },
-      reply: { type: SchemaType.STRING, nullable: true, description: "若非打卡時的親切回應" }
-    },
-    required: ["isJyoreiLog"]
-  }
-};
-
-const LINEAGE_QUERY_CONFIG = {
-  responseMimeType: "application/json",
-  responseSchema: {
-    type: SchemaType.OBJECT,
-    properties: {
-      intent: {
-        type: SchemaType.STRING,
-        enum: ["contact_query", "downline_query", "lineage_query", "other"],
-        description: "查詢意圖"
-      },
-      targetMemberName: { type: SchemaType.STRING, nullable: true, description: "欲查詢的成員姓名" }
-    },
-    required: ["intent"]
-  }
-};
-
-const SEMINAR_PARSE_CONFIG = {
-  responseMimeType: "application/json",
-  responseSchema: {
-    type: SchemaType.OBJECT,
-    properties: {
-      isRegistration: { type: SchemaType.BOOLEAN, description: "是否為單筆座談會報名/登記" },
-      date: { type: SchemaType.STRING, nullable: true, description: "日期 YYYY-MM-DD" },
-      time: { type: SchemaType.STRING, nullable: true, description: "時間" },
-      location: { type: SchemaType.STRING, nullable: true, description: "地點" },
-      memberName: { type: SchemaType.STRING, nullable: true, description: "主要會談的青年成員姓名" },
-      feelings: { type: SchemaType.STRING, nullable: true, description: "當下的感受或內容" },
-      goals: { type: SchemaType.STRING, nullable: true, description: "信仰提升的目標或討論重點" },
-      attendees: { type: SchemaType.STRING, nullable: true, description: "其他參加者名單" },
-      reply: { type: SchemaType.STRING, nullable: true, description: "若非登記且使用者在提問時的回應內容" }
-    },
-    required: ["isRegistration"]
-  }
-};
-
-const ACTIVITY_CREATE_CONFIG = {
-  responseMimeType: "application/json",
-  responseSchema: {
-    type: SchemaType.OBJECT,
-    properties: {
-      isActivityCreate: { type: SchemaType.BOOLEAN, description: "是否為登錄或發布活動日期的請求" },
-      events: {
-        type: SchemaType.ARRAY,
-        items: {
-          type: SchemaType.OBJECT,
-          properties: {
-            title: { type: SchemaType.STRING, description: "活動名稱" },
-            category: { type: SchemaType.STRING, nullable: true, description: "類別：研修營隊、青年座談、自然農法、特別集會" },
-            date: { type: SchemaType.STRING, description: "日期 YYYY-MM-DD" },
-            time: { type: SchemaType.STRING, nullable: true, description: "開始時間 HH:mm，若未提供則為 null" },
-            location: { type: SchemaType.STRING, nullable: true, description: "集合或活動地點" },
-            responsiblePerson: { type: SchemaType.STRING, nullable: true, description: "負責人姓名（多人可用頓號分隔）" },
-            capacity: { type: SchemaType.INTEGER, nullable: true, description: "人數上限，不限填 0" },
-            fee: { type: SchemaType.STRING, nullable: true, description: "費用說明" },
-            desc: { type: SchemaType.STRING, nullable: true, description: "活動補充說明" }
-          },
-          required: ["title", "date"]
-        }
-      },
-      reply: { type: SchemaType.STRING, nullable: true, description: "若缺少日期或活動名稱時的引導提示" }
-    },
-    required: ["isActivityCreate", "events"]
-  }
-};
-
-const ACTIVITY_ASSIGN_CONFIG = {
-  responseMimeType: "application/json",
-  responseSchema: {
-    type: SchemaType.OBJECT,
-    properties: {
-      isAssignResponsible: { type: SchemaType.BOOLEAN, description: "是否為設定或變更活動負責人的請求" },
-      targetTitle: { type: SchemaType.STRING, nullable: true, description: "目標活動名稱關鍵字" },
-      targetDate: { type: SchemaType.STRING, nullable: true, description: "目標活動日期 YYYY-MM-DD，若未提及則為 null" },
-      responsiblePerson: { type: SchemaType.STRING, nullable: true, description: "欲指派的負責人姓名（多人用頓號分隔）" },
-      reply: { type: SchemaType.STRING, nullable: true, description: "缺少活動名稱或負責人時的提示" }
-    },
-    required: ["isAssignResponsible"]
-  }
-};
-
-function parseGeminiJson(rawText) {
-  const trimmed = (rawText || "").trim();
-  try {
-    return JSON.parse(trimmed);
-  } catch (_) {
-    const cleanText = trimmed.replace(/^```json/i, "").replace(/^```/, "").replace(/```$/, "").trim();
-    return JSON.parse(cleanText);
-  }
-}
-
-// Helper: 智慧 Gemini 呼叫器 (含單模型逾時保護、多模型自動備援 Fallback 與結構化輸出支援)
-async function callGeminiSafe(genAI, promptOrParts, logger, generationConfig = null, timeoutMs = 45000) {
-  const modelsToTry = [
-    "gemini-3.8-flash",
-    "gemini-3.5-flash-lite",
-    "gemini-2.5-flash"
-  ];
-  let lastError = null;
-
-  for (let i = 0; i < modelsToTry.length; i++) {
-    const modelName = modelsToTry[i];
-    let timerId = null;
-    try {
-      logger.info(`[Gemini] Attempting call with model: ${modelName}`);
-      const modelParams = { model: modelName };
-      if (generationConfig) {
-        modelParams.generationConfig = generationConfig;
-      }
-      const m = genAI.getGenerativeModel(modelParams);
-      const startTime = Date.now();
-      const timeoutPromise = new Promise((_, reject) => {
-        timerId = setTimeout(() => {
-          reject(new Error(`ETIMEDOUT: Model ${modelName} timed out after ${timeoutMs}ms`));
-        }, timeoutMs);
-      });
-      const res = await Promise.race([m.generateContent(promptOrParts), timeoutPromise]);
-      logger.info(`[Gemini] Model ${modelName} succeeded in ${Date.now() - startTime}ms`);
-      res.usedModel = modelName;
-      res.latencyMs = Date.now() - startTime;
-      return res;
-    } catch (err) {
-      lastError = err;
-      const status = err.status || (err.message && err.message.match(/\[(\d{3})\]/)?.[1]);
-      logger.warn(`[Gemini] Model ${modelName} failed (status: ${status || 'unknown'}): ${err.message}`);
-      if (i < modelsToTry.length - 1) {
-        await new Promise(r => setTimeout(r, 800));
-      }
-    } finally {
-      if (timerId) {
-        clearTimeout(timerId);
-      }
-    }
-  }
-  throw lastError;
-}
 
 // Helper: 先嘗試以 replyToken 回覆，若逾時失效且為 1對1 私聊則改用 pushMessage 補發
 async function replyOrPushMessage(client, { replyToken, userId, isPrivateChat, messages, logger }) {
@@ -403,7 +230,7 @@ exports.processLineEvent = onMessagePublished(
 
     logger.info(`[LineEvent] From ${userName} (${userId || "unknown"}), type=${sourceType}, isImage=${isImage}, text="${userMessage.slice(0, 80)}"`);
 
-    const genAI = new GoogleGenerativeAI(geminiApiKey.value());
+    const genAI = createGeminiClient(geminiApiKey.value());
     const nowStr = new Date().toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false });
 
     // 輔助函式：檢查發話者是否為已認證的幹部/編輯人員 (對應 Firestore info/editors)
@@ -679,7 +506,7 @@ exports.processLineEvent = onMessagePublished(
 請只回傳分類名稱（例如："座談會"、"入信願書"、"活動日程"、"淨靈統計"、"成員資料"、"系統功能" 或 "其他建議"），不要加任何其他字或標點符號。`;
           const catRes = await callGeminiSafe(genAI, categoryPrompt, logger);
           usedModel = catRes.usedModel;
-          const rawCat = catRes.response.text().trim();
+          const rawCat = catRes.text.trim();
           const validCategories = ["座談會", "入信願書", "活動日程", "淨靈統計", "成員資料", "系統功能", "其他建議"];
           const matchedCat = validCategories.find(c => rawCat.includes(c));
           if (matchedCat) {
@@ -751,6 +578,11 @@ exports.processLineEvent = onMessagePublished(
           return;
         }
         const editorLabel = authStatus.editorName ? `${authStatus.editorName} (LINE)` : `${userName} (LINE)`;
+        if (isPrivateChat && userId && typeof client.showLoadingAnimation === "function") {
+          client.showLoadingAnimation({ chatId: userId, loadingSeconds: 60 }).catch((loadErr) => {
+            logger.warn("[LINE] showLoadingAnimation failed", loadErr && loadErr.message);
+          });
+        }
         const blobClient = new messagingApi.MessagingApiBlobClient({ channelAccessToken: lineChannelAccessToken.value() });
         const stream = await blobClient.getMessageContent(event.message.id);
         const chunks = [];
@@ -765,35 +597,34 @@ exports.processLineEvent = onMessagePublished(
 這是一張「入信願書」（Admission Form，支援台灣繁體中文與日本神慈秀明會日文漢字／假名表格）的照片，可能包含直書／橫書排版、手寫字、印章、輕微傾斜或光影不均。請盡力進行高精度 OCR 辨識，並擷取以下資訊後以 JSON 格式回傳：
 1. 請將台灣民國年份（+1911，如民國 115 年 -> 2026）與日本年號（令和 +2018、平成 +1988、昭和 +1925，令和元年 = 2019）自動轉換為西元 YYYY-MM-DD。
 2. 只要照片明顯為入信願書表格，isAdmissionForm 一律設為 true；切勿因為單一欄位模糊或空白就把整張判成 false！
-3. 若個別欄位空白或字跡較模糊無法確定，該欄位請回傳 null，並將無法確定的欄位名稱（例如 "入信日期"、"出生日期"、"地址"）加入 unclearFields 陣列。
+3. 「介紹人 (guide)」請依表單欄位順序保留 [第一介紹人/導師, 第二介紹人]（若只有一位則回傳 1 位），務必剔除姓名前後的職稱與印章雜訊（如 助教師、世話人、先生、印、括號註記），且不要把「世話人」重複放進 guide。
+4. 行動電話請盡量輸出純數字（如 0912345678，不含 "-" 與空白）；地址請統一使用半形阿拉伯數字與標準繁體「台」字。
+5. 若願書有明確勾選或註明所屬部門（如「青年部」、「大學生」、「男子部」、「婦女部」），請填入 part，若未特別註記請回傳 null。
+6. 若個別欄位空白或字跡較模糊無法確定，該欄位請回傳 null，並將無法確定的欄位名稱（例如 "入信日期"、"出生日期"、"地址"）加入 unclearFields 陣列。
 
 必須包含以下 JSON 欄位：
 - isAdmissionForm (布林值：照片內容是否為入信願書，若明顯不是才設為 false)
-- name (字串：入信者姓名)
+- name (字串：入信者純姓名)
 - joinDate (字串：入信日期 YYYY-MM-DD，無法確定則為 null)
 - born (字串：出生年月日 YYYY-MM-DD，無法確定則為 null)
-- guide (陣列：介紹人姓名字串陣列，通常有1~2位)
-- sewajin (字串：世話人)
+- guide (陣列：依序排列之介紹人純姓名字串陣列，通常有1~2位)
+- sewajin (字串：世話人純姓名)
+- part (字串：所屬部門「青年部」|「大學生」|「男子部」|「婦女部」，未註明則為 null)
 - adress (字串：通訊地址)
-- phone (字串：行動電話)
+- phone (字串：行動電話純數字)
 - tel (字串：市話/家用電話)
 - note (字串：備註或其他文字，如助教師)
 - unclearFields (陣列：字跡模糊或空白的欄位名稱陣列)
 - reply (字串：僅在 isAdmissionForm 為 false 時，簡短友善告知照片內容為何)
 `;
         const aiResponse = await callGeminiSafe(genAI, [
-          ocrPrompt,
-          {
-            inlineData: {
-              data: imageBase64,
-              mimeType: imageMimeType
-            }
-          }
+          { type: "text", text: ocrPrompt },
+          { type: "image", data: imageBase64, mime_type: imageMimeType }
         ], logger, ADMISSION_OCR_CONFIG);
 
         let parsedData;
         try {
-          const rawText = aiResponse.response.text();
+          const rawText = aiResponse.text;
           parsedData = parseGeminiJson(rawText);
         } catch (e) {
           logger.error("Failed to parse admission OCR JSON", e);
@@ -809,9 +640,13 @@ exports.processLineEvent = onMessagePublished(
           return;
         }
 
-        const parsedName = parsedData.name && String(parsedData.name).trim() !== "null" ? String(parsedData.name).trim() : "";
+        const parsedName = cleanPersonName(parsedData.name);
         const normalizedJoinDate = normalizeAdmissionDate(parsedData.joinDate);
         const normalizedBorn = normalizeAdmissionDate(parsedData.born);
+        const normalizedPhone = normalizeMobilePhone(parsedData.phone);
+        const normalizedTel = normalizeLandlineTel(parsedData.tel);
+        const normalizedAdress = normalizeAddress(parsedData.adress);
+        const resolvedPart = resolveAdmissionPart(parsedData.part);
         const unclearFields = Array.isArray(parsedData.unclearFields) ? parsedData.unclearFields.filter(Boolean) : [];
 
         logger.info("[AdmissionOCR] Result summary", {
@@ -819,14 +654,50 @@ exports.processLineEvent = onMessagePublished(
           hasName: Boolean(parsedName),
           hasRawJoinDate: Boolean(parsedData.joinDate),
           normalizedJoinDate: normalizedJoinDate || null,
+          resolvedPart,
           unclearFields,
           mimeType: imageMimeType,
           bytes: imageBuffer.length,
           model: aiResponse.usedModel || null
         });
 
-        // 情況 A：已辨識出為願書且取得入信者姓名（日期缺失時自動改以今日建檔並提示）
+        // 情況 A：已辨識出為願書且取得入信者姓名（含防重複檢查、名冊對齊、自動推斷組長與缺日降級）
         if (parsedData.isAdmissionForm && parsedName) {
+          const [memberSnap, youthDoc, editorsDoc] = await Promise.all([
+            db.collection("member").get(),
+            db.collection("info").doc("youth").get().catch(() => null),
+            db.collection("info").doc("editors").get().catch(() => null)
+          ]);
+
+          const memberDocs = [];
+          memberSnap.forEach((doc) => {
+            memberDocs.push({ id: doc.id, ...doc.data() });
+          });
+
+          // 防重複建檔檢查 (#6)
+          const duplicateDoc = findDuplicateMember(memberDocs, {
+            name: parsedName,
+            born: normalizedBorn,
+            joinDate: normalizedJoinDate,
+            phone: normalizedPhone
+          });
+          if (duplicateDoc) {
+            const existingUrl = "https://shumei-2025.web.app/youth/admin.html?q=" + encodeURIComponent(duplicateDoc.name);
+            const dupGuides = Array.isArray(duplicateDoc.guide) ? duplicateDoc.guide.filter(Boolean).join("、") : "無";
+            const dupMsg = appendModelTag(
+              `⚠️ 名冊中已存在「${duplicateDoc.name}」（編號: ${duplicateDoc.id}），為避免重複建檔已略過新增。\n\n📅 入信日期：${duplicateDoc.id.replace(/A+$/, "")}\n🎂 出生日期：${duplicateDoc.born || "未註明"}\n🤝 介紹人：${dupGuides}\n🚩 所屬組長：${duplicateDoc.leader || "未分組"}\n\n🔗 前往確認或更新資料：\n${existingUrl}`,
+              aiResponse.usedModel
+            );
+            await replyOrPushMessage(client, {
+              replyToken,
+              userId,
+              isPrivateChat,
+              logger,
+              messages: [{ type: "text", text: dupMsg }]
+            });
+            return;
+          }
+
           const usedTodayFallback = !normalizedJoinDate;
           const finalJoinDate = normalizedJoinDate || getTodayTaipeiDateStr();
 
@@ -842,22 +713,59 @@ exports.processLineEvent = onMessagePublished(
             }
           }
 
-          const guideList = Array.isArray(parsedData.guide) ? parsedData.guide.filter(Boolean) : (parsedData.guide ? [parsedData.guide] : []);
+          const rawGuideList = Array.isArray(parsedData.guide)
+            ? parsedData.guide.filter(Boolean)
+            : (parsedData.guide ? [parsedData.guide] : []);
+          const guideAlignNotes = [];
+          const alignedGuides = [];
+          const seenGuides = new Set();
+          for (const g of rawGuideList) {
+            const cleanedG = cleanPersonName(g);
+            if (!cleanedG) continue;
+            const alignedG = alignNameToMemberBook(cleanedG, memberDocs);
+            if (alignedG && alignedG !== cleanedG) {
+              guideAlignNotes.push(`${cleanedG} → ${alignedG}`);
+            }
+            if (alignedG && !seenGuides.has(alignedG)) {
+              seenGuides.add(alignedG);
+              alignedGuides.push(alignedG);
+            }
+          }
+
+          const cleanedSewajin = cleanPersonName(parsedData.sewajin);
+          const alignedSewajin = cleanedSewajin ? alignNameToMemberBook(cleanedSewajin, memberDocs) : "";
+          if (alignedSewajin && alignedSewajin !== cleanedSewajin) {
+            guideAlignNotes.push(`${cleanedSewajin} → ${alignedSewajin}`);
+          }
+
+          const validLeaders = (youthDoc && youthDoc.exists && Array.isArray(youthDoc.data().leader))
+            ? youthDoc.data().leader
+            : [];
+          const editorsMap = (editorsDoc && editorsDoc.exists && editorsDoc.data().editors) || {};
+          const editorDetail = authStatus.editorName ? editorsMap[authStatus.editorName] : null;
+          const inferredLeader = inferMemberLeader({
+            alignedGuides,
+            memberDocs,
+            editorDetail,
+            validLeaders
+          });
+
           const finalBorn = normalizedBorn || (parsedData.born && String(parsedData.born).trim() !== "null" ? String(parsedData.born).trim() : "");
+          const noteStr = parsedData.note && String(parsedData.note).trim() !== "null" ? String(parsedData.note).trim() : "";
 
           await db.collection("member").doc(joinDateId).set({
             name: parsedName,
-            guide: guideList,
-            sewajin: parsedData.sewajin || "",
-            adress: parsedData.adress || "",
-            tel: parsedData.tel || "",
-            phone: parsedData.phone || "",
+            guide: alignedGuides,
+            sewajin: alignedSewajin,
+            adress: normalizedAdress,
+            tel: normalizedTel,
+            phone: normalizedPhone,
             born: finalBorn,
-            leader: "",
-            note: parsedData.note || "",
-            post: (parsedData.note && parsedData.note.includes("助教師")) ? "助教師" : ((parsedData.note && parsedData.note.includes("世話人")) ? "世話人" : ""),
+            leader: inferredLeader,
+            note: noteStr,
+            post: (noteStr && noteStr.includes("助教師")) ? "助教師" : ((noteStr && noteStr.includes("世話人")) ? "世話人" : ""),
             connect: true,
-            part: "青年部",
+            part: resolvedPart,
             source: "line_ocr",
             createdBy: editorLabel,
             lastEditor: editorLabel,
@@ -869,12 +777,15 @@ exports.processLineEvent = onMessagePublished(
           const dateWarning = usedTodayFallback
             ? `\n⚠️ 願書入信日期未填寫或較模糊，暫以今日 (${finalJoinDate}) 建檔，可至名冊微調`
             : "";
+          const alignNotice = guideAlignNotes.length > 0
+            ? `\n✨ 已自動對齊名冊姓名：${guideAlignNotes.join("、")}`
+            : "";
           const unclearNote = unclearFields.length > 0
             ? `\n🔍 建議至名冊複核以下較模糊欄位：${unclearFields.join("、")}`
             : "";
 
           const replyText = appendModelTag(
-            `🎉 收到入信願書！已成功為「${parsedName}」建立成員資料。\n\n📅 入信日期：${finalJoinDate} (編號: ${joinDateId})${dateWarning}\n🎂 出生日期：${finalBorn || "未註明"}\n🤝 介紹人：${guideList.join("、") || "無"}\n🌾 世話人：${parsedData.sewajin || "無"}\n📞 電話：${parsedData.phone || parsedData.tel || "未註明"}\n🏠 地址：${parsedData.adress || "未註明"}\n✍️ 建檔人員：${editorLabel}${unclearNote}\n\n🔗 點此查看青年部名冊：\n${webUrl}`,
+            `🎉 收到入信願書！已成功為「${parsedName}」建立成員資料。\n\n📅 入信日期：${finalJoinDate} (編號: ${joinDateId})${dateWarning}\n🎂 出生日期：${finalBorn || "未註明"}\n🤝 介紹人：${alignedGuides.join("、") || "無"}\n🌾 世話人：${alignedSewajin || "無"}\n🚩 所屬組長：${inferredLeader || "未分組"}\n🏛️ 所屬部門：${resolvedPart}\n📞 電話：${normalizedPhone || normalizedTel || "未註明"}\n🏠 地址：${normalizedAdress || "未註明"}\n✍️ 建檔人員：${editorLabel}${alignNotice}${unclearNote}\n\n🔗 點此查看青年部名冊：\n${webUrl}`,
             aiResponse.usedModel
           );
 
@@ -1019,7 +930,7 @@ exports.processLineEvent = onMessagePublished(
 "${userMessage}"
 `;
         const aiResponse = await callGeminiSafe(genAI, jyoreiPrompt, logger, JYOREI_LOG_CONFIG);
-        const rawText = aiResponse.response.text();
+        const rawText = aiResponse.text;
         const parsedData = parseGeminiJson(rawText);
 
         if (parsedData.isJyoreiLog && parsedData.totalCount > 0) {
@@ -1091,7 +1002,7 @@ exports.processLineEvent = onMessagePublished(
 "${userMessage}"
 `;
         const aiResponse = await callGeminiSafe(genAI, queryPrompt, logger, LINEAGE_QUERY_CONFIG);
-        const rawText = aiResponse.response.text();
+        const rawText = aiResponse.text;
         const parsedQuery = parseGeminiJson(rawText);
 
         if (parsedQuery.intent !== "other" && parsedQuery.targetMemberName) {
@@ -1368,7 +1279,7 @@ exports.processLineEvent = onMessagePublished(
 "${userMessage}"
 `;
         const aiRes = await callGeminiSafe(genAI, assignPrompt, logger, ACTIVITY_ASSIGN_CONFIG);
-        const parsed = parseGeminiJson(aiRes.response.text());
+        const parsed = parseGeminiJson(aiRes.text);
 
         if (parsed && parsed.isAssignResponsible && parsed.responsiblePerson) {
           const matchedEvent = matchTargetActivity(
@@ -1483,6 +1394,7 @@ exports.processLineEvent = onMessagePublished(
 
 規則：
 1. 若包含一筆或多筆活動排程（例如多行日期與活動名稱），請全部擷取進 events 陣列，isActivityCreate 設為 true。
+   ⚠️ 若同一行出現多個日期省略月份（例如「12/4、12、24百淨靈」代表 12/4、12/12、12/24 三場，「12/13、30奉仕隊」代表 12/13、12/30 兩場），請務必拆分成多筆獨立的 event 物件，每筆的 date 僅填單一 YYYY-MM-DD（不可填多個日期）。
 2. date 必須換算為 YYYY-MM-DD（若目前為 11~12 月而活動在 1~2 月，年份請推算為 ${todayTaipei.year + 1} 年；若訊息寫跨日如 12/5-12/6，date 填開始日 12/5 並在 desc 備註結束日）。
 3. time 請換算為 24 小時制 HH:mm（若未提及時間填 null）。
 4. category 僅能從 ["研修營隊", "青年座談", "自然農法", "特別集會"] 中選最貼切的一項。
@@ -1494,7 +1406,7 @@ exports.processLineEvent = onMessagePublished(
 `;
 
           const aiRes = await callGeminiSafe(genAI, activityPrompt, logger, ACTIVITY_CREATE_CONFIG);
-          const parsed = parseGeminiJson(aiRes.response.text());
+          const parsed = parseGeminiJson(aiRes.text);
 
           if (parsed && parsed.isActivityCreate && Array.isArray(parsed.events) && parsed.events.length > 0) {
             const createdResults = [];
@@ -1704,7 +1616,7 @@ exports.processLineEvent = onMessagePublished(
 
       let parsedData;
       try {
-        const text = aiResponse.response.text();
+        const text = aiResponse.text;
         parsedData = parseGeminiJson(text);
       } catch (e) {
         logger.error("Failed to parse Gemini response as JSON", e);

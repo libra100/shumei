@@ -48,6 +48,13 @@ function isActivityCreateIntent(text, isPrivateChat = false) {
     return true;
   }
 
+  // 多行日程列表（例如「12月活動\n12/4、12、24百淨靈\n12/13、30奉仕隊」）
+  const lines = trimmed.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const datedLines = lines.filter(l => DATE_PATTERN.test(l));
+  if (/^\d{1,2}月(?:份)?(?:活動|行程|日程)/.test(lines[0] || "") && datedLines.length >= 2) {
+    return true;
+  }
+
   // 非私聊不使用隱性日期推測，避免誤攔截群組一般聊天
   if (!isPrivateChat) return false;
 
@@ -57,9 +64,6 @@ function isActivityCreateIntent(text, isPrivateChat = false) {
   if (/^(?:建議|反饋|許願|功能建議|升級建議|回報問題|系統建議)(?:\s+|：|:)/.test(trimmed)) return false;
   if (SEMINAR_NOTE_EXCLUSION.test(trimmed)) return false;
 
-  // 多行日程列表（例如直接回覆 26 日提醒：每行一個日期＋活動）
-  const lines = trimmed.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-  const datedLines = lines.filter(l => DATE_PATTERN.test(l));
   if (datedLines.length >= 2) {
     return true;
   }
@@ -158,7 +162,7 @@ function normalizeDateTimeForActivity(dateStr, timeStr, taipeiDate) {
 function normalizeActivityCategory(rawCategory, title = "") {
   const combined = `${rawCategory || ""} ${title || ""}`;
   if (VALID_CATEGORIES.includes(rawCategory)) return rawCategory;
-  if (/自然農法|農法|種子|農事|市集|盆栽/.test(combined)) return "自然農法";
+  if (/自然農法|農法|種子|農事|市集|盆栽|光之餐桌|食農/.test(combined)) return "自然農法";
   if (/研修|營隊|講習|培訓/.test(combined)) return "研修營隊";
   if (/座談|讀書會|交流/.test(combined)) return "青年座談";
   return "特別集會";
