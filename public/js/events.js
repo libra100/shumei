@@ -227,6 +227,12 @@ function renderEvents() {
               style="font-size: 11px;">
               <i class="fa-solid fa-users me-1"></i> 報名名單與簽到狀態
             </button>` : ''}
+            ${canEditEvents() ? `
+            <button class="btn btn-sm btn-outline-warning w-100 py-1 mt-1 interactive"
+              onclick="openEditEventModal('${evt.id}')"
+              style="font-size: 11px;">
+              <i class="fa-solid fa-pen-to-square me-1"></i> 編輯活動 / 設定負責人
+            </button>` : ''}
           </div>
         </div>
       </div>
@@ -354,6 +360,13 @@ function openPublishModal() {
     alert("此功能僅限可編輯幹部使用。");
     return;
   }
+  const editIdEl = document.getElementById('pub-edit-id');
+  if (editIdEl) editIdEl.value = '';
+  const modalTitleEl = document.getElementById('publishModalTitle');
+  if (modalTitleEl) modalTitleEl.innerText = '發布新活動與集會';
+  const submitBtnEl = document.getElementById('pub-submit-btn');
+  if (submitBtnEl) submitBtnEl.innerText = '即刻公開發布';
+
   document.getElementById('pub-title').value = '';
   document.getElementById('pub-category').value = '研修營隊';
   document.getElementById('pub-start-time').value = '';
@@ -367,12 +380,41 @@ function openPublishModal() {
   new bootstrap.Modal(document.getElementById('publishModal')).show();
 }
 
+function openEditEventModal(eventId) {
+  if (!canEditEvents()) {
+    alert("此功能僅限可編輯幹部使用。");
+    return;
+  }
+  const evt = allEvents.find(e => e.id === eventId);
+  if (!evt) return;
+
+  const editIdEl = document.getElementById('pub-edit-id');
+  if (editIdEl) editIdEl.value = evt.id;
+  const modalTitleEl = document.getElementById('publishModalTitle');
+  if (modalTitleEl) modalTitleEl.innerText = '編輯活動與設定負責人';
+  const submitBtnEl = document.getElementById('pub-submit-btn');
+  if (submitBtnEl) submitBtnEl.innerText = '儲存更新';
+
+  document.getElementById('pub-title').value = evt.title || '';
+  document.getElementById('pub-category').value = evt.category || '特別集會';
+  document.getElementById('pub-start-time').value = (evt.startTime || '').slice(0, 16);
+  document.getElementById('pub-capacity').value = evt.capacity ?? 0;
+  document.getElementById('pub-location').value = evt.location || '';
+  const respEl = document.getElementById('pub-responsible');
+  if (respEl) respEl.value = evt.responsiblePerson || evt.leader || evt.inCharge || evt['負責人'] || '';
+  document.getElementById('pub-fee').value = evt.fee || '免費參加';
+  document.getElementById('pub-desc').value = evt.desc || '';
+
+  new bootstrap.Modal(document.getElementById('publishModal')).show();
+}
+
 function submitPublishEvent() {
   if (!canEditEvents()) {
     alert("此功能僅限可編輯幹部使用。");
     return;
   }
 
+  const editId = (document.getElementById('pub-edit-id')?.value || '').trim();
   const title = document.getElementById('pub-title').value.trim();
   const category = document.getElementById('pub-category').value;
   const startTime = document.getElementById('pub-start-time').value;
@@ -384,6 +426,37 @@ function submitPublishEvent() {
 
   if (!title || !startTime || !location) {
     alert("請完整填寫活動名稱、開始時間與集合地點！");
+    return;
+  }
+
+  if (editId) {
+    const idx = allEvents.findIndex(e => e.id === editId);
+    const updatedFields = {
+      title,
+      category,
+      startTime,
+      capacity,
+      location,
+      fee,
+      desc,
+      responsiblePerson,
+      updatedAt: new Date().toISOString()
+    };
+    if (idx >= 0) {
+      allEvents[idx] = { ...allEvents[idx], ...updatedFields };
+      localStorage.setItem('SHUMEI_ACTIVITIES_EVENTS', JSON.stringify(allEvents));
+    }
+
+    db.collection('activities_events').doc(editId).set(updatedFields, { merge: true }).catch(err => {
+      console.warn("Firestore update activities_events warning:", err);
+    });
+    db.collection('events').doc(editId).set(updatedFields, { merge: true }).catch(err => {
+      console.warn("Firestore update events warning:", err);
+    });
+
+    bootstrap.Modal.getInstance(document.getElementById('publishModal'))?.hide();
+    renderEvents();
+    alert(`✅ 已更新活動「${title}」！${responsiblePerson ? `\n👤 指定負責人：${responsiblePerson}` : '\n⚠️ 目前尚未指定負責人'}`);
     return;
   }
 

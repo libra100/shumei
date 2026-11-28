@@ -272,10 +272,11 @@
     <div class="modal-dialog modal-dialog-centered modal-lg">
       <div class="modal-content glass-card noise-overlay border-0 p-4">
         <div class="modal-header border-0 pb-2">
-          <h5 class="modal-title text-white font-weight-bold">發布新活動與集會</h5>
+          <h5 class="modal-title text-white font-weight-bold" id="publishModalTitle">發布新活動與集會</h5>
           <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
         </div>
         <div class="modal-body">
+          <input type="hidden" id="pub-edit-id" value="">
           <div class="row g-3">
             <div class="col-12 col-md-8">
               <label class="form-label text-light small">活動名稱</label>
@@ -319,7 +320,7 @@
         </div>
         <div class="modal-footer border-0 pt-2">
           <button type="button" class="btn btn-secondary-custom interactive" data-bs-dismiss="modal">取消</button>
-          <button type="button" class="btn btn-primary-custom interactive" onclick="submitPublishEvent()">即刻公開發布</button>
+          <button type="button" class="btn btn-primary-custom interactive" id="pub-submit-btn" onclick="submitPublishEvent()">即刻公開發布</button>
         </div>
       </div>
     </div>

@@ -28,6 +28,18 @@ const {
   resolveCadreBinding,
   rebuildMemberDirectory
 } = require("./authHandlers");
+const {
+  isActivityAssignIntent,
+  isActivityCreateIntent,
+  resolveActivityResponsiblePersons,
+  buildActivityEventRecord,
+  matchTargetActivity
+} = require("./activityParser");
+const {
+  detectImageMimeType,
+  normalizeAdmissionDate,
+  getTodayTaipeiDateStr
+} = require("./ocrHelpers");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -99,6 +111,12 @@ const ADMISSION_OCR_CONFIG = {
       phone: { type: SchemaType.STRING, nullable: true, description: "行動電話" },
       tel: { type: SchemaType.STRING, nullable: true, description: "市話/家用電話" },
       note: { type: SchemaType.STRING, nullable: true, description: "備註或其他文字，如助教師" },
+      unclearFields: {
+        type: SchemaType.ARRAY,
+        items: { type: SchemaType.STRING },
+        nullable: true,
+        description: "字跡模糊或空白而無法確認的欄位名稱陣列"
+      },
       reply: { type: SchemaType.STRING, nullable: true, description: "若非入信願書，簡短友善告知" }
     },
     required: ["isAdmissionForm"]
@@ -162,6 +180,51 @@ const SEMINAR_PARSE_CONFIG = {
   }
 };
 
+const ACTIVITY_CREATE_CONFIG = {
+  responseMimeType: "application/json",
+  responseSchema: {
+    type: SchemaType.OBJECT,
+    properties: {
+      isActivityCreate: { type: SchemaType.BOOLEAN, description: "是否為登錄或發布活動日期的請求" },
+      events: {
+        type: SchemaType.ARRAY,
+        items: {
+          type: SchemaType.OBJECT,
+          properties: {
+            title: { type: SchemaType.STRING, description: "活動名稱" },
+            category: { type: SchemaType.STRING, nullable: true, description: "類別：研修營隊、青年座談、自然農法、特別集會" },
+            date: { type: SchemaType.STRING, description: "日期 YYYY-MM-DD" },
+            time: { type: SchemaType.STRING, nullable: true, description: "開始時間 HH:mm，若未提供則為 null" },
+            location: { type: SchemaType.STRING, nullable: true, description: "集合或活動地點" },
+            responsiblePerson: { type: SchemaType.STRING, nullable: true, description: "負責人姓名（多人可用頓號分隔）" },
+            capacity: { type: SchemaType.INTEGER, nullable: true, description: "人數上限，不限填 0" },
+            fee: { type: SchemaType.STRING, nullable: true, description: "費用說明" },
+            desc: { type: SchemaType.STRING, nullable: true, description: "活動補充說明" }
+          },
+          required: ["title", "date"]
+        }
+      },
+      reply: { type: SchemaType.STRING, nullable: true, description: "若缺少日期或活動名稱時的引導提示" }
+    },
+    required: ["isActivityCreate", "events"]
+  }
+};
+
+const ACTIVITY_ASSIGN_CONFIG = {
+  responseMimeType: "application/json",
+  responseSchema: {
+    type: SchemaType.OBJECT,
+    properties: {
+      isAssignResponsible: { type: SchemaType.BOOLEAN, description: "是否為設定或變更活動負責人的請求" },
+      targetTitle: { type: SchemaType.STRING, nullable: true, description: "目標活動名稱關鍵字" },
+      targetDate: { type: SchemaType.STRING, nullable: true, description: "目標活動日期 YYYY-MM-DD，若未提及則為 null" },
+      responsiblePerson: { type: SchemaType.STRING, nullable: true, description: "欲指派的負責人姓名（多人用頓號分隔）" },
+      reply: { type: SchemaType.STRING, nullable: true, description: "缺少活動名稱或負責人時的提示" }
+    },
+    required: ["isAssignResponsible"]
+  }
+};
+
 function parseGeminiJson(rawText) {
   const trimmed = (rawText || "").trim();
   try {
@@ -172,8 +235,8 @@ function parseGeminiJson(rawText) {
   }
 }
 
-// Helper: 智慧 Gemini 呼叫器 (含多模型自動備援 Fallback、重試與結構化輸出支援)
-async function callGeminiSafe(genAI, promptOrParts, logger, generationConfig = null) {
+// Helper: 智慧 Gemini 呼叫器 (含單模型逾時保護、多模型自動備援 Fallback 與結構化輸出支援)
+async function callGeminiSafe(genAI, promptOrParts, logger, generationConfig = null, timeoutMs = 45000) {
   const modelsToTry = [
     "gemini-3.8-flash",
     "gemini-3.5-flash-lite",
@@ -183,6 +246,7 @@ async function callGeminiSafe(genAI, promptOrParts, logger, generationConfig = n
 
   for (let i = 0; i < modelsToTry.length; i++) {
     const modelName = modelsToTry[i];
+    let timerId = null;
     try {
       logger.info(`[Gemini] Attempting call with model: ${modelName}`);
       const modelParams = { model: modelName };
@@ -191,7 +255,12 @@ async function callGeminiSafe(genAI, promptOrParts, logger, generationConfig = n
       }
       const m = genAI.getGenerativeModel(modelParams);
       const startTime = Date.now();
-      const res = await m.generateContent(promptOrParts);
+      const timeoutPromise = new Promise((_, reject) => {
+        timerId = setTimeout(() => {
+          reject(new Error(`ETIMEDOUT: Model ${modelName} timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
+      });
+      const res = await Promise.race([m.generateContent(promptOrParts), timeoutPromise]);
       logger.info(`[Gemini] Model ${modelName} succeeded in ${Date.now() - startTime}ms`);
       res.usedModel = modelName;
       res.latencyMs = Date.now() - startTime;
@@ -203,9 +272,35 @@ async function callGeminiSafe(genAI, promptOrParts, logger, generationConfig = n
       if (i < modelsToTry.length - 1) {
         await new Promise(r => setTimeout(r, 800));
       }
+    } finally {
+      if (timerId) {
+        clearTimeout(timerId);
+      }
     }
   }
   throw lastError;
+}
+
+// Helper: 先嘗試以 replyToken 回覆，若逾時失效且為 1對1 私聊則改用 pushMessage 補發
+async function replyOrPushMessage(client, { replyToken, userId, isPrivateChat, messages, logger }) {
+  if (replyToken) {
+    try {
+      await client.replyMessage({ replyToken, messages });
+      return "reply";
+    } catch (replyErr) {
+      logger.warn(`[LINE] replyMessage failed (${replyErr.message || replyErr}), checking pushMessage fallback`);
+      if (isPrivateChat && userId) {
+        await client.pushMessage({ to: userId, messages });
+        return "push";
+      }
+      throw replyErr;
+    }
+  }
+  if (isPrivateChat && userId) {
+    await client.pushMessage({ to: userId, messages });
+    return "push";
+  }
+  return null;
 }
 
 // Helper: 在回覆底部附加運算模型標籤
@@ -251,7 +346,9 @@ exports.processLineEvent = onMessagePublished(
   {
     topic: "process-line-event",
     secrets: [lineChannelSecret, lineChannelAccessToken, geminiApiKey],
-    region: "asia-east1"
+    region: "asia-east1",
+    timeoutSeconds: 180,
+    memory: "512MiB"
   },
   async (pubsubEvent) => {
     const event = pubsubEvent.data.message.json.event;
@@ -280,12 +377,14 @@ exports.processLineEvent = onMessagePublished(
     const isLineageKeyword = /介紹人|世話人|組長|下線|靈線|電話|住址|地址/.test(userMessage);
     const isSeminarKeyword = /登記|紀錄|座談|回報/.test(userMessage);
     const isActivityCmd = /^(?:活動|活動查詢|查詢活動|近期活動|活動日程|本月活動|下月活動|活動清單|活動負責人)$/.test(userMessage.trim()) || userMessage.includes("近期活動") || userMessage.includes("活動日程") || userMessage.includes("活動負責人") || (isPrivateChat && userMessage.trim() === "活動");
+    const isActivityAssignCmd = !isActivityCmd && isActivityAssignIntent(userMessage);
+    const isActivityCreateCmd = !isActivityCmd && !isActivityAssignCmd && isActivityCreateIntent(userMessage, isPrivateChat);
     const isFeedbackQueryCmd = /^(?:查看建議|升級建議|建議清單|待確認建議|查看反饋|反饋清單)$/.test(userMessage.trim());
     const isFeedbackCmd = /^(?:建議|反饋|許願|功能建議|升級建議|回報問題|系統建議)(?:\s+|：|:)(.+)$/i.test(userMessage.trim()) ||
       (/^(?:我希望|希望能|能不能|可不可以|可以請小助理|希望小助理|許願)/.test(userMessage.trim()) && userMessage.trim().length >= 4);
 
     // 個人對話 (1對1) 或圖片一律處理；群組或聊天室則需標記機器人或命中關鍵字
-    const isForBot = isPrivateChat || isTagged || isGenericStatsCmd || isEditorAuthCmd || isEditorListCmd || isJyoreiKeyword || isLineageKeyword || isSeminarKeyword || isActivityCmd || isFeedbackCmd || isFeedbackQueryCmd || isImage;
+    const isForBot = isPrivateChat || isTagged || isGenericStatsCmd || isEditorAuthCmd || isEditorListCmd || isJyoreiKeyword || isLineageKeyword || isSeminarKeyword || isActivityCmd || isActivityAssignCmd || isActivityCreateCmd || isFeedbackCmd || isFeedbackQueryCmd || isImage;
 
     if (!isForBot) {
       return; // 忽略群組中的一般閒聊，不回覆且不呼叫 AI
@@ -639,8 +738,11 @@ exports.processLineEvent = onMessagePublished(
         const authStatus = await checkEditorPermission(userId);
         // 若在 1 對 1 私聊傳圖片，驗證是否為已認證編輯人員
         if (isPrivateChat && !authStatus.isEditor) {
-          await client.replyMessage({
+          await replyOrPushMessage(client, {
             replyToken,
+            userId,
+            isPrivateChat,
+            logger,
             messages: [{
               type: "text",
               text: "🔒 權限不足：拍照上傳「入信願書」新增成員僅限授權幹部操作。\n\n若您是幹部，請先在 1 對 1 私聊輸入指令完成認證：\n幹部認證 [專屬密碼] [您的姓名]\n\n※ 認證密碼請洽青年部負責幹部。"
@@ -655,34 +757,36 @@ exports.processLineEvent = onMessagePublished(
         for await (const chunk of stream) {
           chunks.push(chunk);
         }
-        const imageBase64 = Buffer.concat(chunks).toString("base64");
+        const imageBuffer = Buffer.concat(chunks);
+        const imageMimeType = detectImageMimeType(imageBuffer);
+        const imageBase64 = imageBuffer.toString("base64");
 
         const ocrPrompt = `
-這是一張「入信願書」（Admission Form）的照片。請將照片中的文字進行 OCR 辨識，並擷取以下資訊，最後以 JSON 格式回傳。
-請務必將民國年份 (例如：民國 112 年 或 85年) 自動轉換為西元年份 (例如：2023 或 1996)，格式必須為 YYYY-MM-DD。
-如果未提供某個欄位，請回傳 null 或空字串。
+這是一張「入信願書」（Admission Form，支援台灣繁體中文與日本神慈秀明會日文漢字／假名表格）的照片，可能包含直書／橫書排版、手寫字、印章、輕微傾斜或光影不均。請盡力進行高精度 OCR 辨識，並擷取以下資訊後以 JSON 格式回傳：
+1. 請將台灣民國年份（+1911，如民國 115 年 -> 2026）與日本年號（令和 +2018、平成 +1988、昭和 +1925，令和元年 = 2019）自動轉換為西元 YYYY-MM-DD。
+2. 只要照片明顯為入信願書表格，isAdmissionForm 一律設為 true；切勿因為單一欄位模糊或空白就把整張判成 false！
+3. 若個別欄位空白或字跡較模糊無法確定，該欄位請回傳 null，並將無法確定的欄位名稱（例如 "入信日期"、"出生日期"、"地址"）加入 unclearFields 陣列。
 
-請以 JSON 格式回傳，必須包含以下欄位：
-- isAdmissionForm (布林值：照片內容是否為入信願書，若否則設為 false)
+必須包含以下 JSON 欄位：
+- isAdmissionForm (布林值：照片內容是否為入信願書，若明顯不是才設為 false)
 - name (字串：入信者姓名)
-- joinDate (字串：入信日期，格式為 YYYY-MM-DD，請自動將民國轉為西元)
-- born (字串：出生年月日，格式為 YYYY-MM-DD，請自動將民國轉為西元)
+- joinDate (字串：入信日期 YYYY-MM-DD，無法確定則為 null)
+- born (字串：出生年月日 YYYY-MM-DD，無法確定則為 null)
 - guide (陣列：介紹人姓名字串陣列，通常有1~2位)
 - sewajin (字串：世話人)
 - adress (字串：通訊地址)
 - phone (字串：行動電話)
 - tel (字串：市話/家用電話)
 - note (字串：備註或其他文字，如助教師)
-- reply (字串：若非入信願書，請簡短友善告知)
-
-請直接回傳純 JSON 字串，不要包含任何 Markdown 標記（例如 \`\`\`json 等）。
+- unclearFields (陣列：字跡模糊或空白的欄位名稱陣列)
+- reply (字串：僅在 isAdmissionForm 為 false 時，簡短友善告知照片內容為何)
 `;
         const aiResponse = await callGeminiSafe(genAI, [
           ocrPrompt,
           {
             inlineData: {
               data: imageBase64,
-              mimeType: "image/jpeg"
+              mimeType: imageMimeType
             }
           }
         ], logger, ADMISSION_OCR_CONFIG);
@@ -694,17 +798,40 @@ exports.processLineEvent = onMessagePublished(
         } catch (e) {
           logger.error("Failed to parse admission OCR JSON", e);
           if (isPrivateChat || isTagged) {
-            await client.replyMessage({
+            await replyOrPushMessage(client, {
               replyToken,
+              userId,
+              isPrivateChat,
+              logger,
               messages: [{ type: "text", text: "📷 願書文字辨識解析異常，可能照片稍有晃動或反光，請嘗試由上往下平拍再傳送一次。" }]
             });
           }
           return;
         }
 
-        if (parsedData.isAdmissionForm && parsedData.name && parsedData.joinDate) {
+        const parsedName = parsedData.name && String(parsedData.name).trim() !== "null" ? String(parsedData.name).trim() : "";
+        const normalizedJoinDate = normalizeAdmissionDate(parsedData.joinDate);
+        const normalizedBorn = normalizeAdmissionDate(parsedData.born);
+        const unclearFields = Array.isArray(parsedData.unclearFields) ? parsedData.unclearFields.filter(Boolean) : [];
+
+        logger.info("[AdmissionOCR] Result summary", {
+          isAdmissionForm: Boolean(parsedData.isAdmissionForm),
+          hasName: Boolean(parsedName),
+          hasRawJoinDate: Boolean(parsedData.joinDate),
+          normalizedJoinDate: normalizedJoinDate || null,
+          unclearFields,
+          mimeType: imageMimeType,
+          bytes: imageBuffer.length,
+          model: aiResponse.usedModel || null
+        });
+
+        // 情況 A：已辨識出為願書且取得入信者姓名（日期缺失時自動改以今日建檔並提示）
+        if (parsedData.isAdmissionForm && parsedName) {
+          const usedTodayFallback = !normalizedJoinDate;
+          const finalJoinDate = normalizedJoinDate || getTodayTaipeiDateStr();
+
           // 檢查 ID 碰撞並遞增補綴 'A'
-          let joinDateId = parsedData.joinDate;
+          let joinDateId = finalJoinDate;
           let exists = true;
           while (exists) {
             const docSnap = await db.collection("member").doc(joinDateId).get();
@@ -716,15 +843,16 @@ exports.processLineEvent = onMessagePublished(
           }
 
           const guideList = Array.isArray(parsedData.guide) ? parsedData.guide.filter(Boolean) : (parsedData.guide ? [parsedData.guide] : []);
+          const finalBorn = normalizedBorn || (parsedData.born && String(parsedData.born).trim() !== "null" ? String(parsedData.born).trim() : "");
 
           await db.collection("member").doc(joinDateId).set({
-            name: parsedData.name.trim(),
+            name: parsedName,
             guide: guideList,
             sewajin: parsedData.sewajin || "",
             adress: parsedData.adress || "",
             tel: parsedData.tel || "",
             phone: parsedData.phone || "",
-            born: parsedData.born || "",
+            born: finalBorn,
             leader: "",
             note: parsedData.note || "",
             post: (parsedData.note && parsedData.note.includes("助教師")) ? "助教師" : ((parsedData.note && parsedData.note.includes("世話人")) ? "世話人" : ""),
@@ -737,30 +865,74 @@ exports.processLineEvent = onMessagePublished(
             updatedAt: admin.firestore.FieldValue.serverTimestamp()
           });
 
-          const webUrl = "https://shumei-2025.web.app/youth/admin.html?q=" + encodeURIComponent(parsedData.name);
-          const replyText = appendModelTag(`🎉 收到入信願書！已成功為「${parsedData.name}」建立成員資料。\n\n📅 入信日期：${parsedData.joinDate} (編號: ${joinDateId})\n🎂 出生日期：${parsedData.born || "未註明"}\n🤝 介紹人：${guideList.join("、") || "無"}\n🌾 世話人：${parsedData.sewajin || "無"}\n📞 電話：${parsedData.phone || parsedData.tel || "未註明"}\n🏠 地址：${parsedData.adress || "未註明"}\n✍️ 建檔人員：${editorLabel}\n\n🔗 點此查看青年部名冊：\n${webUrl}`, aiResponse.usedModel);
+          const webUrl = "https://shumei-2025.web.app/youth/admin.html?q=" + encodeURIComponent(parsedName);
+          const dateWarning = usedTodayFallback
+            ? `\n⚠️ 願書入信日期未填寫或較模糊，暫以今日 (${finalJoinDate}) 建檔，可至名冊微調`
+            : "";
+          const unclearNote = unclearFields.length > 0
+            ? `\n🔍 建議至名冊複核以下較模糊欄位：${unclearFields.join("、")}`
+            : "";
 
-          await client.replyMessage({
+          const replyText = appendModelTag(
+            `🎉 收到入信願書！已成功為「${parsedName}」建立成員資料。\n\n📅 入信日期：${finalJoinDate} (編號: ${joinDateId})${dateWarning}\n🎂 出生日期：${finalBorn || "未註明"}\n🤝 介紹人：${guideList.join("、") || "無"}\n🌾 世話人：${parsedData.sewajin || "無"}\n📞 電話：${parsedData.phone || parsedData.tel || "未註明"}\n🏠 地址：${parsedData.adress || "未註明"}\n✍️ 建檔人員：${editorLabel}${unclearNote}\n\n🔗 點此查看青年部名冊：\n${webUrl}`,
+            aiResponse.usedModel
+          );
+
+          await replyOrPushMessage(client, {
             replyToken,
+            userId,
+            isPrivateChat,
+            logger,
             messages: [{ type: "text", text: replyText }]
           });
           return;
-        } else {
-          // 非願書照片
+        }
+
+        // 情況 B：確認是入信願書，但關鍵的「入信者姓名」字跡模糊無法辨識
+        if (parsedData.isAdmissionForm && !parsedName) {
           if (isPrivateChat || isTagged) {
-            const replyMsg = appendModelTag(parsedData.reply || "這張照片看起來不是「入信願書」喔！請傳送平整清晰的紙本願書照片。", aiResponse.usedModel);
-            await client.replyMessage({
+            const guideList = Array.isArray(parsedData.guide) ? parsedData.guide.filter(Boolean) : (parsedData.guide ? [parsedData.guide] : []);
+            const detectedSummary = [
+              `📅 入信日期：${normalizedJoinDate || parsedData.joinDate || "未辨識"}`,
+              `🤝 介紹人：${guideList.join("、") || "未辨識"}`,
+              `🌾 世話人：${parsedData.sewajin || "未辨識"}`,
+              `📞 電話：${parsedData.phone || parsedData.tel || "未辨識"}`
+            ].join("\n");
+            const replyMsg = appendModelTag(
+              `📄 已辨識為「入信願書」，但「入信者姓名」字跡較模糊無法確認。\n\n目前辨識到的欄位如下：\n${detectedSummary}\n\n📷 請在光線充足處對準「入信者姓名區」由上往下平拍再傳送一次，我會為您完成建檔！`,
+              aiResponse.usedModel
+            );
+            await replyOrPushMessage(client, {
               replyToken,
+              userId,
+              isPrivateChat,
+              logger,
               messages: [{ type: "text", text: replyMsg }]
             });
           }
           return;
         }
+
+        // 情況 C：非願書照片
+        if (isPrivateChat || isTagged) {
+          const replyMsg = appendModelTag(parsedData.reply || "這張照片看起來不是「入信願書」喔！請傳送平整清晰的紙本願書照片。", aiResponse.usedModel);
+          await replyOrPushMessage(client, {
+            replyToken,
+            userId,
+            isPrivateChat,
+            logger,
+            messages: [{ type: "text", text: replyMsg }]
+          });
+        }
+        return;
       } catch (err) {
         logger.error("Error processing admission image OCR", err);
         if (isPrivateChat || isTagged) {
-          await client.replyMessage({
+          await replyOrPushMessage(client, {
             replyToken,
+            userId,
+            isPrivateChat,
+            logger,
             messages: [{ type: "text", text: getFriendlyErrorMessage(err, "ocr") }]
           }).catch(e => logger.error("Error sending error reply", e));
         }
@@ -1152,6 +1324,243 @@ exports.processLineEvent = onMessagePublished(
         return;
       } catch (err) {
         logger.error("Error fetching seminar stats", err);
+      }
+    }
+
+    // ==========================================
+    // 功能四點三：LINE 補設定／變更既有活動負責人
+    // ==========================================
+    if (isActivityAssignCmd && !isImage) {
+      const authStatus = await checkEditorPermission(userId);
+      if (!authStatus.isEditor) {
+        await client.replyMessage({
+          replyToken,
+          messages: [{
+            type: "text",
+            text: "🔒 設定／變更活動負責人僅限已認證之幹部操作。\n請先於 1 對 1 私聊中輸入：「幹部認證 [密碼] [您的姓名]」完成綁定。"
+          }]
+        });
+        return;
+      }
+
+      try {
+        const todayTaipei = getTaipeiDate();
+        const [eventsList, editorsDoc, memberSnap] = await Promise.all([
+          getAllEventsFromDatabase(db, logger),
+          db.collection("info").doc("editors").get().catch(() => null),
+          db.collection("member").get().catch(() => null)
+        ]);
+        const editorsData = (editorsDoc && editorsDoc.exists) ? (editorsDoc.data() || {}) : {};
+        const memberDocs = [];
+        if (memberSnap && !memberSnap.empty) {
+          memberSnap.forEach(doc => {
+            const d = doc.data() || {};
+            if (d.name) memberDocs.push({ id: doc.id, ...d });
+          });
+        }
+
+        const assignPrompt = `
+現在的台北時間是：${nowStr}（西元 ${todayTaipei.year} 年 ${todayTaipei.month} 月 ${todayTaipei.day} 日）
+請分析以下訊息，擷取幹部想「補設定／變更負責人」的目標活動名稱、日期（如有）以及負責人姓名。
+若未指定年份，11~12 月面對 1~2 月請推算為 ${todayTaipei.year + 1} 年，其餘為 ${todayTaipei.year} 年。
+
+使用者訊息：
+"${userMessage}"
+`;
+        const aiRes = await callGeminiSafe(genAI, assignPrompt, logger, ACTIVITY_ASSIGN_CONFIG);
+        const parsed = parseGeminiJson(aiRes.response.text());
+
+        if (parsed && parsed.isAssignResponsible && parsed.responsiblePerson) {
+          const matchedEvent = matchTargetActivity(
+            eventsList,
+            parsed.targetTitle || "",
+            parsed.targetDate || "",
+            todayTaipei
+          );
+
+          if (!matchedEvent) {
+            await client.replyMessage({
+              replyToken,
+              messages: [{
+                type: "text",
+                text: `🤔 找不到符合「${parsed.targetTitle || parsed.targetDate || "該條件"}」的公開活動。\n請先輸入「近期活動」確認活動名稱與日期後，再輸入：\n設定負責人 [活動名稱或日期] [負責人姓名]`
+              }]
+            });
+            return;
+          }
+
+          const { responsiblePerson, resolvedList } = resolveActivityResponsiblePersons(
+            parsed.responsiblePerson,
+            editorsData,
+            memberDocs
+          );
+
+          const evtId = matchedEvent.id;
+          const updatePayload = {
+            responsiblePerson,
+            updatedAt: new Date().toISOString()
+          };
+          await Promise.all([
+            db.collection("activities_events").doc(evtId).set(updatePayload, { merge: true }),
+            db.collection("events").doc(evtId).set(updatePayload, { merge: true })
+          ]);
+
+          const evtData = matchedEvent.data || {};
+          const leaderDisplay = resolvedList.length > 0
+            ? resolvedList.map(l => l.isBound ? `✅ ${l.name} (已綁定 LINE)` : `⏳ ${l.name} (尚未綁定 LINE)`).join("、")
+            : responsiblePerson;
+
+          let replyMsg = `✅ 已成功更新活動負責人！\n\n`;
+          replyMsg += `📌 活動名稱：${evtData.title || evtId}\n`;
+          if (evtData.startTime) replyMsg += `📅 活動時間：${String(evtData.startTime).replace("T", " ")}\n`;
+          replyMsg += `👤 指定負責人：${leaderDisplay}\n\n`;
+          replyMsg += `🔔 系統將於活動前自動提醒已綁定 LINE 的負責人！`;
+          replyMsg = appendModelTag(replyMsg, aiRes.usedModel);
+
+          await client.replyMessage({
+            replyToken,
+            messages: [{ type: "text", text: replyMsg.trim() }]
+          });
+          return;
+        }
+
+        await client.replyMessage({
+          replyToken,
+          messages: [{
+            type: "text",
+            text: (parsed && parsed.reply) || "請提供活動名稱（或日期）與負責人姓名，例如：\n設定負責人 12/5 種子交換會 松恩"
+          }]
+        });
+        return;
+      } catch (err) {
+        logger.error("Error assigning activity responsible person:", err);
+        await client.replyMessage({
+          replyToken,
+          messages: [{ type: "text", text: getFriendlyErrorMessage(err, "general") }]
+        });
+        return;
+      }
+    }
+
+    // ==========================================
+    // 功能四點四：LINE 直接回覆登錄活動日期與負責人 (支援單筆與多筆批次)
+    // ==========================================
+    if (isActivityCreateCmd && !isImage) {
+      const authStatus = await checkEditorPermission(userId);
+      if (!authStatus.isEditor) {
+        const isExplicitCreate = /^(?:新增活動|發布活動|發佈活動|登錄活動|登記活動|建立活動|排入活動|活動登錄|活動登記)/.test(userMessage.trim());
+        if (isExplicitCreate) {
+          await client.replyMessage({
+            replyToken,
+            messages: [{
+              type: "text",
+              text: "🔒 發布／登錄活動日程僅限已認證之幹部操作。\n請先於 1 對 1 私聊中輸入：「幹部認證 [密碼] [您的姓名]」完成綁定後即可直接回覆登錄活動！"
+            }]
+          });
+          return;
+        }
+      } else {
+        try {
+          const todayTaipei = getTaipeiDate();
+          const [editorsDoc, memberSnap] = await Promise.all([
+            db.collection("info").doc("editors").get().catch(() => null),
+            db.collection("member").get().catch(() => null)
+          ]);
+          const editorsData = (editorsDoc && editorsDoc.exists) ? (editorsDoc.data() || {}) : {};
+          const memberDocs = [];
+          if (memberSnap && !memberSnap.empty) {
+            memberSnap.forEach(doc => {
+              const d = doc.data() || {};
+              if (d.name) memberDocs.push({ id: doc.id, ...d });
+            });
+          }
+
+          const activityPrompt = `
+現在的台北時間是：${nowStr}（西元 ${todayTaipei.year} 年 ${todayTaipei.month} 月 ${todayTaipei.day} 日）
+發話者是已認證幹部：「${authStatus.editorName || userName}」
+
+請分析以下訊息，判斷幹部是否正在「登錄／發布一筆或多筆活動日期」（例如回覆每月 26 日活動籌備提醒，提供下個月的活動日期、名稱、地點或負責人）。
+
+規則：
+1. 若包含一筆或多筆活動排程（例如多行日期與活動名稱），請全部擷取進 events 陣列，isActivityCreate 設為 true。
+2. date 必須換算為 YYYY-MM-DD（若目前為 11~12 月而活動在 1~2 月，年份請推算為 ${todayTaipei.year + 1} 年；若訊息寫跨日如 12/5-12/6，date 填開始日 12/5 並在 desc 備註結束日）。
+3. time 請換算為 24 小時制 HH:mm（若未提及時間填 null）。
+4. category 僅能從 ["研修營隊", "青年座談", "自然農法", "特別集會"] 中選最貼切的一項。
+5. 若發話者沒明確說負責人，responsiblePerson 填 null（不要亂猜）。
+6. 如果這段話只是閒聊、提問或個人座談會心得紀錄，請將 isActivityCreate 設為 false、events 設為 []。
+
+使用者訊息：
+"${userMessage}"
+`;
+
+          const aiRes = await callGeminiSafe(genAI, activityPrompt, logger, ACTIVITY_CREATE_CONFIG);
+          const parsed = parseGeminiJson(aiRes.response.text());
+
+          if (parsed && parsed.isActivityCreate && Array.isArray(parsed.events) && parsed.events.length > 0) {
+            const createdResults = [];
+            for (let i = 0; i < parsed.events.length; i++) {
+              const built = buildActivityEventRecord(parsed.events[i], {
+                taipeiDate: todayTaipei,
+                editorsData,
+                memberDocs,
+                index: i
+              });
+              if (!built) continue;
+
+              const { eventRecord, resolvedLeaders } = built;
+              await Promise.all([
+                db.collection("activities_events").doc(eventRecord.id).set(eventRecord),
+                db.collection("events").doc(eventRecord.id).set(eventRecord)
+              ]);
+              createdResults.push({ eventRecord, resolvedLeaders });
+            }
+
+            if (createdResults.length > 0) {
+              let replyMsg = `🎉 已透過 LINE 成功登錄 ${createdResults.length} 場活動！\n\n`;
+              createdResults.forEach(({ eventRecord, resolvedLeaders }, idx) => {
+                const displayTime = eventRecord.startTime.replace("T", " ");
+                const leaderDisplay = resolvedLeaders.length > 0
+                  ? resolvedLeaders.map(l => l.isBound ? `✅ ${l.name} (已綁定 LINE)` : `⏳ ${l.name} (尚未綁定 LINE)`).join("、")
+                  : "⚠️ 尚未指定負責人";
+                replyMsg += `${idx + 1}. 【${eventRecord.category}】${eventRecord.title}\n`;
+                replyMsg += `   📅 時間：${displayTime}\n`;
+                replyMsg += `   📍 地點：${eventRecord.location}\n`;
+                replyMsg += `   👤 負責人：${leaderDisplay}\n`;
+                if (eventRecord.desc) {
+                  replyMsg += `   📝 備註：${eventRecord.desc}\n`;
+                }
+                replyMsg += `\n`;
+              });
+              replyMsg += `🔔 系統將於活動前自動提醒已綁定 LINE 的負責人！\n💡 若尚未指定負責人，之後可隨時回覆「設定負責人 活動名稱 姓名」補上。\n🔗 查看與管理活動：\nhttps://shumei-2025.web.app/activities/events.html`;
+              replyMsg = appendModelTag(replyMsg, aiRes.usedModel);
+
+              await client.replyMessage({
+                replyToken,
+                messages: [{ type: "text", text: replyMsg.trim() }]
+              });
+              return;
+            }
+          }
+
+          // 若幹部明確輸入「登錄活動」但缺少必要日期或名稱，給予清楚格式範例
+          if (/^(?:新增活動|發布活動|發佈活動|登錄活動|登記活動|建立活動|排入活動|活動登錄|活動登記)/.test(userMessage.trim())) {
+            const hint = (parsed && parsed.reply)
+              ? parsed.reply
+              : "📅 請提供活動的「日期」與「名稱」，支援一次輸入多場喔！\n\n💡 範例：\n登錄活動\n12/5 10:00 2026全國種子交換會 客家公園 負責人松恩\n12/13 14:00 青年座談 台北會館 負責人惠雯";
+            await client.replyMessage({
+              replyToken,
+              messages: [{ type: "text", text: hint }]
+            });
+            return;
+          }
+        } catch (err) {
+          logger.error("Error handling LINE activity creation:", err);
+          await client.replyMessage({
+            replyToken,
+            messages: [{ type: "text", text: getFriendlyErrorMessage(err, "general") }]
+          });
+          return;
+        }
       }
     }
 

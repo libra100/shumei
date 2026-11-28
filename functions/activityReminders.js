@@ -423,7 +423,7 @@ function getActiveBoundCadresAndAdmins(editorsData = {}, adminsData = {}) {
  */
 function buildMonthlyPlanningMessage(nextYear, nextMonth, taipeiDate = null, pendingFeedbacks = []) {
   const dayStr = (taipeiDate && taipeiDate.day === 26) ? '今天是本月 26 日' : (taipeiDate ? `今天是 ${taipeiDate.month} 月 ${taipeiDate.day} 日` : '今天是本月 26 日');
-  let msg = `📅【秀明活動籌備提醒 — ${nextYear} 年 ${nextMonth} 月活動規劃】\n\n各位幹部與活動負責人好：\n${dayStr}，提醒您該開始規劃【${nextYear} 年 ${nextMonth} 月】的各項活動日程囉！\n\n🎯 籌備重點事項：\n1. 規劃確認下個月份之集會、青年座談、研修與農法活動日期\n2. 進入活動系統發布新活動，並確實設定每場活動之「負責人」\n3. 設定完成後，系統將在活動即將舉行前，自動透過 LINE 推播提醒負責人進行事前預備！\n\n🔗 活動發布與管理頁面：\nhttps://shumei-2025.web.app/activities/events.html`;
+  let msg = `📅【秀明活動籌備提醒 — ${nextYear} 年 ${nextMonth} 月活動規劃】\n\n各位幹部與活動負責人好：\n${dayStr}，提醒您該開始規劃【${nextYear} 年 ${nextMonth} 月】的各項活動日程囉！\n\n🎯 籌備重點事項：\n1. 規劃確認下個月份之集會、青年座談、研修與農法活動日期\n2. 進入活動系統發布新活動，並確實設定每場活動之「負責人」\n3. 設定完成後，系統將在活動即將舉行前，自動透過 LINE 推播提醒負責人進行事前預備！\n\n💬 也可以直接回覆本訊息登錄活動（支援一次輸入多場）：\n登錄活動\n${nextMonth}/5 10:00 活動名稱 地點 負責人○○\n\n🔗 活動發布與管理頁面：\nhttps://shumei-2025.web.app/activities/events.html`;
 
   if (Array.isArray(pendingFeedbacks) && pendingFeedbacks.length > 0) {
     msg += `\n\n💡【本月使用者功能升級建議彙整】\n小助理在此期間共收集到 ${pendingFeedbacks.length} 則待確認建議：\n`;

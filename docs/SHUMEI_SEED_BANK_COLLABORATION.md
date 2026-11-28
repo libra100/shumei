@@ -5,9 +5,9 @@
   - **公眾前台**: Shumei 自然農法推廣與活動社群平台 (`/Users/tsaisungen/Sites/shumei`, 預設 Host: `shumei-2025.web.app`)
   - **中後台系統**: Seed-Bank 秀明自家採種種子庫管理系統 (`/Users/tsaisungen/Sites/Seed-Bank`, 託管目標: `shumei-seed-bank`)
 - **共同基礎設施**: Google Cloud / Firebase 專案 `shumei-2025`
-- **文件版本**: v1.1.0 (Hardened Enterprise Architecture Release)
+- **文件版本**: v1.2.0 (2026 全國種子交換會實戰擴充與已上線安全架構對齊版)
 - **維護機構**: 秀明自然農法協會資訊委員會、種子方舟技術小組、文管中心 (DCC)
-- **發布日期**: 2026-09-18
+- **修訂日期**: 2026-11-24（對齊 `shumei` 已上線之 Node.js 22 Cloud Functions、`FarmStaff` 獨立驗證、`firestore.rules` 及《2026 全國種子交換會工作清單 v2.1》）
 
 ---
 
@@ -76,11 +76,11 @@
 | **狀態管理** | 模組全域變數、`localStorage` (遷移至雲端)、DOM 綁定 | React 19 集中狀態 (`App.tsx`) + `localStorage` 快取 | 經由 Phase 0.5 雲端化後，透過 Firestore Realtime Listener 統一兩端狀態 |
 | **本地資料庫** | Firestore Local Persistence (`enablePersistence()`) | `localStorage` (前綴 `OFFGRID_*`) 序列化快取 | 提供雙重快取保護，並具備 IndexedDB 本地檢索能力 |
 | **雲端資料庫** | Cloud Firestore (`shumei-2025`, 跨庫 `gantt-craft-2026`) | 預備對接 Cloud Firestore (`shumei-2025`) | 共同讀寫同一 Firestore 實例，省去跨庫搬移延遲 |
-| **身分驗證** | Firebase Auth (Google OAuth, 匿名遊客) + 認領驗證 | 4 級角色權限 (RBAC: Level 1~4) + Firebase Auth | 統一以 Firebase UID 為外鍵，透過 Custom Claims 傳遞 `seedBankLevel` |
+| **身分驗證** | Firebase Auth (Google 方案 A+B 綁定、匿名遊客) + `FarmStaff` 獨立驗證 (`verifyFarmStaffPassword`) | 4 級角色權限 (RBAC: Level 1~4) + Firebase Auth | 統一以 Firebase UID 與 Custom Claims（`cadre`, `canEdit`, `farmStaff`, `seedBankLevel`）互通，並由 `firestore.rules` 強制執行 |
 | **條碼與辨識** | 光學相機即時掃描器 (`html5-qrcode` v2.3.8) | 純向量 SVG QR Code 生成器 (`qrcode.react` v4.2.0) | 後台產製純向量高容錯 QR，前台相機 100% 瞬間解碼 |
 | **實體出印** | 瀏覽器預設列印對話框、ExcelJS 報表導出 | 100mm × 60mm 工業級熱感標籤引擎 (`Modal23852`) | 後台提供精準物理開版，無縫貼附標準種子信封袋 |
-| **微服務後端** | Cloud Functions v2 (Node.js 20, Pub/Sub, Gemini) | 原生輕量整合層 / 預備 Cloud Functions 端點 | 複用 Shumei 既有 Pub/Sub 與 LINE Bot 非同步架構 |
-| **災難生存** | PWA Service Worker (`shumei-pwa-v1.25`) 離線快取 | 單檔 HTML 獨立方舟 (`generateSurvivalBundle`) | 斷網時仍保有種庫完整清單與緊急聯絡網絡 |
+| **微服務後端** | Cloud Functions v2 (Node.js 22, Pub/Sub, Gemini, Auth Custom Token) | 原生輕量整合層 / 預備 Cloud Functions 端點 | 複用 `shumei` 已上線之 Node.js 22 Cloud Functions 與 LINE Bot 非同步架構 |
+| **災難生存** | PWA Service Worker (`shumei-pwa-v1.29`) 離線快取 | 單檔 HTML 獨立方舟 (`generateSurvivalBundle`) | 斷網時仍保有種庫完整清單與緊急聯絡網絡 |
 
 ### 2.3 資料模型與儲存架構深度對比
 
@@ -333,6 +333,8 @@ Seed-Bank 原創的 `generateSurvivalBundle` 函數能產製單一純 HTML 檔�
 | **採種風土分區** | `seed_dna.farmLocation` | `Seed.city` + `district` | `string` | Seed-Bank | 映射至 TW01~TW10 或 JP01~JP47 |
 | **種子萌發測試率** | `seed_dna.germinationRate` | `Seed.germinationRate` | `number` | Seed-Bank | 百分比整數（如 `92` 代表 92%） |
 | **極端氣候抗性歷程** | `seed_dna.climateAttributes` | `Seed.climateAttributes` | `string[]`| Seed-Bank | 陣列（如 `['耐高溫濕', '抗晚疫病', '深根系']`） |
+| **毒性與誤食分級** | `seed_dna.toxicityLevel` | `Seed.toxicityLevel` | `enum` | Seed-Bank | `'safe' \| 'inedible' \| 'toxic_caution'`，供 DIY 手環材料安全檢核 |
+| **DIY 手作適用旗標** | `seed_dna.diySuitable` | `Seed.diySuitable` | `boolean` | Seed-Bank | 預設檢核：嚴禁將有毒或易誤食種子核撥至體驗區 DIY |
 
 #### 4.1.2 會員身分與志工資歷模型映射表
 | 領域維度 | Shumei 欄位 (`shumei-2025` Firestore) | Seed-Bank 欄位 (`src/types.ts`) | 資料型別 | 權威 (SSOT) | 轉換與同步規則 |
@@ -359,6 +361,8 @@ Seed-Bank 原創的 `generateSurvivalBundle` 函數能產製單一純 HTML 檔�
 | **預約鎖定包數** | `reservedPackages` | `reservedPackages` | `number` | Shumei | 記錄此單鎖定之包數（通常等於 `requestedPackages`） |
 | **折算公克總重** | `totalGrams` | `totalGrams` | `number` | 共享規則 | `requestedPackages * 5` (g) |
 | **兌換交易類型** | `redeemType` | `redeemType` | `string` | Shumei | `'karma'` (點數) / `'free'` (額度) / `'swap'` (以種換種) |
+| **現場額度來源別** | `quotaSource` | `quotaSource` | `enum` | 共享規則 | `'karma' \| 'seed_swap' \| 'volunteer_hours' \| 'potted_plant' \| 'stamp_rally'` |
+| **例外授權覆寫人** | `overrideAuthorizedBy` | `overrideAuthorizedBy` | `string?` | 共享規則 | 突破上限或補發券時必填授權人（如松恩／Peter）與事由 |
 | **扣減 Karma 點數** | `karmaDeducted` | `karmaDeducted` | `number` | Shumei | 由伺服端動態計算並記錄（固定 200 點/包），嚴禁前端傳入以防價格篡改 |
 | **扣點兌換憑證碼** | `voucherCode` | `voucherCode` | `string?` | Shumei | 格式 `SHUMEI-REWARD-XXXXXX`，伺服端核銷驗證 |
 | **實體扣庫儲位** | `allocatedStorageId` | `storageLocationId` | `string` | Seed-Bank | 出庫時保種人選定（`ST-01` ~ `ST-04`） |
@@ -1141,6 +1145,75 @@ sequenceDiagram
 | **R2** | **離線與在線狀態衝突與實體赤字 (Split-Brain Offline Conflict & Physical Deficit)**<br/>在偏遠無訊號山區農場，保種人於離線狀態實體分發種子，回到有網路環境時與雲端新索取單產生版本衝突且實體庫存不足。 | **High (高)** | 中等 (Medium) | 1. **徹底廢除絕對值覆寫**：移除 `outgoingPackageUpdates` 與 `newPackages`，全量採用帶有時間戳記與設備簽章的**純增量調撥日誌 (`SeedMovement`, `deltaPackages: -N`)** 進行有序重播；<br/>2. **實施實體優先衝突裁決協定 (Physical Priority Dispute Resolution Policy)**：堅守「物理現實不可逆」公理，線下實體分發無條件確認生效；<br/>3. **線上受影響單據自動補償**：若重播後產生赤字（`packages < reservedPackages`），線上待審核訂單依 LIFO 啟動自動補償：**100% 全額返還 200 Karma + 贈予 50 點紅利補償點數**，並核發次世代優先採收兌換券。 |
 | **R3** | **熱感標籤在強光日照或高濕環境褪色與掃描失效**<br/>農場現場強烈紫外線或高濕度導致熱感貼紙文字淡化、QR 碼畸變無法被相機辨識，或標籤編碼錯誤導致無法自動跳轉。 | **Medium (中)** | 高 (High) | 1. 耗材規格強制規範採用「三防（防水、防油、防熱）頂級合成熱感紙」；<br/>2. 實體列印組件 (`Modal23852PrintLabel.tsx`) 嚴格鎖定 `qrcode.react` 之 `QRCodeSVG`，容錯率設定為 `Level M (15%)` 或 `Level Q (25%)`，且 `value` 強制編碼完整 URL `https://shumei-2025.web.app/trace/{shumeiCode}`，禁止使用 `qrCodeSvg.ts` 仿生矩陣進行列印；<br/>3. 標籤底部保留人眼可讀的 14~18 碼明碼，供手動輸入反查。 |
 | **R4** | **跨專案權限越權與資料偽造 (Privilege Escalation)**<br/>前台一般消費者試圖透過偽造的 API 請求呼叫後台儲位調撥或修改種子包數端點。 | **Critical (重大)** | 低 (Low) | 在 Cloud Firestore 安全規則與 Cloud Functions 中實施強制的雙重驗證：驗證 Firebase Token 內嵌的 Custom Claims `seedBankLevel >= 3`；儲位異動與文管修訂必須比對 `/info/admins` 與 `Personnel.permissions`。全面廢除前端 SPA 無法安全保存之 `X-Shumei-Service-Key`。 |
+
+---
+
+### 4.5 2026 全國種子交換會（12/4–12/6）實戰擴充規格 (Event Field Operations Extension)
+
+為支援 2026 全國種子交換會（12/4 進場布置、12/5–6 台北市客家文化主題公園戶外中央廣場三區動線運作），本節依據《2026 全國種子交換會工作清單・義工排班・現場執行手冊（籌備版 v2.1）》擴充以下五大現場與跨系統規格：
+
+#### 4.5.1 多來源額度核銷與複合規則引擎 (`quotaSource` & Policy Config)
+現場流通之種子兌換額度除原先 Karma 點數外，亦包含現場交種、義工時數、綠菜寶寶盆栽參展及跨區闖關集章。所有發種交易統一受雲端活動設定文檔 `/info/seed_swap_event_2026` 控管：
+
+| `quotaSource` 代碼 | 來源說明 | 計算公式與硬性上限 | 例外處理與稽核 |
+| :--- | :--- | :--- | :--- |
+| **`seed_swap`** | 現場以種換種（`/seed/change.html`、`/seed/swap.html`） | 依工作人員驗收重量／品相核給 `quota` | 由 `FarmStaff` 驗收後開啟 `status: 'active'` |
+| **`volunteer_hours`** | 現場／前置義工服務時數兌換 | 跨日跨場累計，**每滿 1 小時 = 1 包，每人上限 15 包**（`min(floor(totalMinutes / 60), 15)`） | 不得私自加發券 |
+| **`potted_plant`** | 綠菜寶寶盆栽參展券 | 每位符合資格參展者 **5 包券**（單一參展編號限領一次） | 需檢核 `voucherIssued == false` |
+| **`stamp_rally`** | 跨區互動闖關集章 | 完成闖關「一區一點」，依活動設定兌換指定獎勵包數 | 現場印章與數位核銷併行 |
+| **`karma`** | Shumei 線上綠色積分 | 固定 200 Karma = 1 包（72h 預約鎖） | 沿用 3.1.1 節兩階段交易鎖 |
+
+- **複合疊加與上限政策旗標**：主辦方於 `/info/seed_swap_event_2026` 預先設定 `allowVolunteerPlantStacking: boolean`（預設待總控於 12/4 前拍板）與 `maxCombinedPackages: number`，由前端核券畫面即時檢核並鎖死，避免現場各區人員認知落差。
+- **例外授權覆寫機制 (`SupervisorOverride`)**：任何打破 15 包上限、補發遺失券或特殊調撥之行為，必須記錄 `overrideAuthorizedBy`（限定總控／指定授權人如松恩或 Peter 驗證）與 `overrideReason` 至 `/exchange_override_logs/{logId}`。
+
+#### 4.5.2 外部志工報名 App (`seed-guardians-2026`) 與 Shumei 志工 CRM 橋接
+- **跨系統自然主鍵**：依據計畫書規定「每個手機號碼限一人，可報多時段」，雙向資料橋接統一以 **正規化台灣手機號碼 (`E.164` / `09xxxxxxxx`)** 作為關聯鍵，串接外部報名平台（`https://seed-guardians-2026.nonj.chatgpt.site/`）與 Shumei `/volunteers/{uid}`：
+  1. **會前／會中同步**：匯入或 API 拉取志工報名班別（入口、攤位、體驗、闖關、種子交換、綠菜寶寶、物流機動），生成現場簽到退名冊（含斷網備援列印版）。
+  2. **即時核券計算**：志工於服務台完成簽到退後，系統自動累計跨日跨場總分鐘數，即時輸出可兌換包數（`1h = 1包，上限 15 包`）給「兌換授權人員」。
+  3. **會後資歷回寫**：活動結案（12/6 17:00 後）批次將本次有效服務時數寫入 Shumei `/volunteers/{uid}.hours`，持續推進至 120 小時 `Seed-Bank Level 3` 認證保種人晉升管線。
+
+#### 4.5.3 「綠菜寶寶盆栽交流展」收件與防誤領模型 (`/potted_exhibits/{exhibitId}`)
+針對 12/4（15:30–19:30 收件造景與夜間紗網圍護）至 12/6（15:00–18:00 與開放時間重疊之領回高峰）高誤領風險，建立專屬實體控管結構：
+- **集合路徑**：`/potted_exhibits/{exhibitId}`
+- **核心欄位**：
+  ```typescript
+  interface PottedExhibit {
+    id: string;                 // 系統識別碼，如 EXH-2026-001
+    exhibitCode: string;        // 盆栽實體編號牌代碼（貼附盆栽 + 交予參展者憑證）
+    ownerName: string;
+    ownerPhone: string;         // 領回與發券核對鍵
+    plantName: string;          // 作物／綠菜名稱
+    photoUrl?: string;          // 12/4 收件拍照存證
+    voucherCount: number;       // 預設 5
+    voucherIssued: boolean;     // 防止 5 包券重複領取
+    voucherIssuedAt?: Timestamp;
+    status: 'checked_in' | 'night_secured' | 'returned';
+    checkedInAt: Timestamp;
+    returnedAt?: Timestamp;
+    returnedVerifiedBy?: string;// 現場核對放行人員
+  }
+  ```
+- **防誤領作業流程**：12/4 收件時列印或核配相同 `exhibitCode` QR／編號牌（一份貼盆栽、一份由參展者手機或紙卡保存）；12/6 15:00–18:00 領回時，工作人員掃描或核對 `exhibitCode` + `ownerPhone` 後四碼，系統比對相片與狀態轉為 `returned`，確保零誤領。
+
+#### 4.5.4 DIY 材料安全性檢核與現場角色權限對齊
+1. **DIY 無毒防誤食檢核（計畫書第四、六節）**：
+   - 體驗區「天然種子手環 DIY」調撥材料前，系統強制檢查 Seed-Bank `Seed.toxicityLevel === 'safe' && Seed.diySuitable === true`，阻擋相思豆、蓖麻等具毒性或高誤食風險種子流入體驗區。
+2. **活動現場角色與系統 RBAC 映射（計畫書第六節 vs `shumei` 已上線架構）**：
+
+| 活動現場角色（計畫書 v2.1） | `shumei` 系統權限對應 | `Seed-Bank` 位階對應 | 權限邊界 |
+| :--- | :--- | :--- | :--- |
+| **總控／公關**（黎老師／惠雯） | `CadreAdmin` + `FarmStaff` | Level 4 | 全區調度、例外授權、雨備與政策參數切換 |
+| **區域負責人**（松恩／和生／志杰／惠雯／亭妙／Peter／菱瞳） | `CadreReadOnly` / `FarmStaff` | Level 3 | 本區義工調度、日終結算提報；跨區人力由總控協調 |
+| **兌換授權人員** | `FarmStaff`（`verifyFarmStaffPassword`） | Level 2~3 | 僅依登記紀錄核券與發種（`swap.html` / `change.html`）；例外需松恩或 Peter 確認 |
+| **攤主／講師／現場義工** | `Public` / `Member`（不可入後台） | Level 1 | 僅使用個人查詢頁與報到頁面，嚴禁存取他人手機號碼或更改券額／時數 |
+
+#### 4.5.5 每日交接結算報表 (`Daily Settlement`) 與戶外斷網韌性
+- **每日日終一鍵結算（對齊計畫書第七節）**：於 12/5、12/6 每日 17:00 閉場後，由後台彙整當日指標產出交接清單：
+  1. 義工實際出勤與跨時段累積時數；
+  2. `seed_temp_vault` 現場收種總件數與轉入正式庫數量；
+  3. 各 `quotaSource` 發種總包數 vs 實體兌換券回收盒數量對帳；
+  4. 綠菜寶寶盆栽現存／領回清點數及異常／客訴待辦。
+- **公園戶外斷網備援**：延續第 3.4 節 `SeedMovement` 純增量設計，現場手機／平板在客家文化主題公園訊號擁塞時可先寫入本機 IndexedDB / `localStorage` 佇列（並配合實體備援簽到表與紙本編號卡），待網路恢復後依增量重播對帳。
 
 ---
 
