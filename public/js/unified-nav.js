@@ -227,31 +227,35 @@
 
     const isAppHeader = desktopNav.classList.contains('app-header-nav');
     const itemClass = isAppHeader ? 'bottom-nav-item' : '';
-    const itemStyle = isAppHeader ? 'flex: none; flex-direction: row; gap: 4px;' : '';
+    const itemStyle = isAppHeader ? 'flex: none; flex-direction: row; gap: 4px; white-space: nowrap;' : '';
 
     if (isLeader) {
+      const isMoreActive =
+        currentPath.includes('cadres') ||
+        currentPath.includes('lineage') ||
+        currentPath.includes('jyorei') ||
+        currentPath.includes('natural-farm') ||
+        currentPath.includes('scheduling');
+
       desktopNav.innerHTML = `
         <a href="/youth/dashboard.html" class="${itemClass} ${currentPath.includes('dashboard') ? 'active' : ''}" style="${itemStyle}">總覽</a>
         <a href="/youth/admin.html" class="${itemClass} ${currentPath.includes('admin') ? 'active' : ''}" style="${itemStyle}">名單</a>
-        <a href="/youth/cadres.html" class="${itemClass} ${currentPath.includes('cadres') ? 'active' : ''}" style="${itemStyle}">幹部綁定</a>
         <a href="/youth/group.html" class="${itemClass} ${currentPath.includes('group') ? 'active' : ''}" style="${itemStyle}">分組</a>
         <a href="/youth/seminar.html" class="${itemClass} ${currentPath.includes('seminar') ? 'active' : ''}" style="${itemStyle}">座談會</a>
-        <a href="/youth/lineage.html" class="${itemClass} ${currentPath.includes('lineage') ? 'active' : ''}" style="${itemStyle}">靈線</a>
-        <a href="/scheduling/index.html" target="_blank" rel="noopener" class="${itemClass} ${currentPath.includes('scheduling') ? 'active' : ''}" style="${itemStyle}">排程與值班台</a>
-        <a href="/activities/training.html" class="${itemClass} ${currentPath.includes('training') ? 'active' : ''}" style="${itemStyle}">研修排班</a>
-        <a href="/activities/events.html" class="${itemClass} ${currentPath.includes('events') ? 'active' : ''}" style="${itemStyle}">活動發布</a>
-        <a href="/farm/natural-farm.html" class="${itemClass} ${currentPath.includes('natural-farm') ? 'active' : ''}" style="${itemStyle} color: #52b788; font-weight: 600;">🌾 自然農法</a>
-        <button onclick="globalSignOut()" class="${itemClass}" style="${itemStyle} background: none; border: none;">登出</button>
+        <a href="/activities/events.html" class="${itemClass} ${currentPath.includes('events') ? 'active' : ''}" style="${itemStyle}">活動</a>
+        <a href="/activities/training.html" class="${itemClass} ${currentPath.includes('training') ? 'active' : ''}" style="${itemStyle}">研修</a>
+        <button type="button" onclick="openCadreMoreModal()" class="${itemClass} ${isMoreActive ? 'active' : ''}" style="${itemStyle} background: none; border: none;">更多 ▾</button>
+        <button type="button" onclick="globalSignOut()" class="${itemClass}" style="${itemStyle} background: none; border: none;">登出</button>
       `;
     } else {
       desktopNav.innerHTML = `
-        <a href="/member/index.html" class="${itemClass} ${currentPath.includes('/member/') ? 'active' : ''}" style="${itemStyle}">個人專區</a>
+        <a href="/member/index.html" class="${itemClass} ${currentPath.includes('/member/') ? 'active' : ''}" style="${itemStyle}">專區</a>
         <a href="/youth/seminar.html" class="${itemClass} ${currentPath.includes('seminar') ? 'active' : ''}" style="${itemStyle}">座談會</a>
-        <a href="/activities/jyorei.html" class="${itemClass} ${currentPath.includes('jyorei') ? 'active' : ''}" style="${itemStyle}">淨靈打卡</a>
-        <a href="/activities/events.html" class="${itemClass} ${currentPath.includes('events') ? 'active' : ''}" style="${itemStyle}">活動集會</a>
-        <a href="/activities/training.html" class="${itemClass} ${currentPath.includes('training') ? 'active' : ''}" style="${itemStyle}">研修任務</a>
-        <a href="/farm/natural-farm.html" class="${itemClass} ${currentPath.includes('natural-farm') ? 'active' : ''}" style="${itemStyle} color: #52b788; font-weight: 600;">🌾 自然農法</a>
-        <button onclick="globalSignOut()" class="${itemClass}" style="${itemStyle} background: none; border: none;">登出</button>
+        <a href="/activities/jyorei.html" class="${itemClass} ${currentPath.includes('jyorei') ? 'active' : ''}" style="${itemStyle}">淨靈</a>
+        <a href="/activities/events.html" class="${itemClass} ${currentPath.includes('events') ? 'active' : ''}" style="${itemStyle}">活動</a>
+        <a href="/activities/training.html" class="${itemClass} ${currentPath.includes('training') ? 'active' : ''}" style="${itemStyle}">研修</a>
+        <a href="/farm/natural-farm.html" class="${itemClass} ${currentPath.includes('natural-farm') ? 'active' : ''}" style="${itemStyle} color: #52b788; font-weight: 600;">🌾 農法</a>
+        <button type="button" onclick="globalSignOut()" class="${itemClass}" style="${itemStyle} background: none; border: none;">登出</button>
       `;
     }
     attachInstantAppNavigation(desktopNav);
@@ -535,32 +539,57 @@
         transform: translateY(-1px) scale(1.08) !important;
       }
 
-      /* 桌面端 Header 磨砂玻璃選單升級 */
-      .app-header-nav.desktop-only {
-        background: linear-gradient(
-          135deg,
-          rgba(255, 255, 255, 0.12) 0%,
-          rgba(255, 255, 255, 0.03) 40%,
-          rgba(10, 15, 30, 0.6) 100%
-        ) !important;
-        backdrop-filter: blur(24px) saturate(200%) !important;
-        -webkit-backdrop-filter: blur(24px) saturate(200%) !important;
-        border: 1px solid rgba(255, 255, 255, 0.18) !important;
-        border-top: 1px solid rgba(255, 255, 255, 0.45) !important;
-        border-radius: 24px !important;
-        padding: 4px 6px !important;
-        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.5) !important;
-        display: flex !important;
-        align-items: center !important;
-        gap: 3px !important;
+      /* 桌面端 Header 磨砂玻璃選單升級 (行動端強制隱藏避免壓縮標題) */
+      @media (max-width: 768px) {
+        .app-header-nav.desktop-only {
+          display: none !important;
+        }
+      }
+
+      @media (min-width: 769px) {
+        .app-header-nav.desktop-only {
+          position: static !important;
+          left: auto !important;
+          transform: none !important;
+          flex: 0 1 auto !important;
+          min-width: 0 !important;
+          max-width: 100% !important;
+          overflow-x: auto !important;
+          scrollbar-width: none !important;
+          background: linear-gradient(
+            135deg,
+            rgba(255, 255, 255, 0.12) 0%,
+            rgba(255, 255, 255, 0.03) 40%,
+            rgba(10, 15, 30, 0.6) 100%
+          ) !important;
+          backdrop-filter: blur(24px) saturate(200%) !important;
+          -webkit-backdrop-filter: blur(24px) saturate(200%) !important;
+          border: 1px solid rgba(255, 255, 255, 0.18) !important;
+          border-top: 1px solid rgba(255, 255, 255, 0.45) !important;
+          border-radius: 24px !important;
+          padding: 4px 6px !important;
+          box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.5) !important;
+          display: flex !important;
+          align-items: center !important;
+          gap: 3px !important;
+        }
+        .app-header-nav.desktop-only::-webkit-scrollbar {
+          display: none !important;
+        }
       }
 
       .app-header-nav.desktop-only .bottom-nav-item {
         border-radius: 16px !important;
-        padding: 5px 12px !important;
+        height: auto !important;
+        min-height: 32px !important;
+        line-height: 1.2 !important;
+        padding: 6px 10px !important;
+        margin: 0 !important;
         font-size: 13px !important;
         font-weight: 500 !important;
-        color: rgba(255, 255, 255, 0.7) !important;
+        color: rgba(255, 255, 255, 0.72) !important;
+        white-space: nowrap !important;
+        flex: 0 0 auto !important;
         transition: all 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275) !important;
       }
 
@@ -576,6 +605,27 @@
         font-weight: 700 !important;
         border: 1px solid rgba(0, 243, 255, 0.35) !important;
         box-shadow: 0 2px 8px rgba(0, 243, 255, 0.25), inset 0 1px 0.5px rgba(255, 255, 255, 0.4) !important;
+      }
+
+      .events-header-nav,
+      .jyorei-header-nav,
+      .training-header-nav {
+        white-space: nowrap;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        min-width: 0;
+      }
+      .events-header-nav::-webkit-scrollbar,
+      .jyorei-header-nav::-webkit-scrollbar,
+      .training-header-nav::-webkit-scrollbar {
+        display: none;
+      }
+      .events-header-nav a, .events-header-nav button,
+      .jyorei-header-nav a, .jyorei-header-nav button,
+      .training-header-nav a, .training-header-nav button {
+        white-space: nowrap;
+        flex-shrink: 0;
       }
 
       /* 幹部更多抽屜樣式 - Apple VisionOS 磨砂玻璃抽屜 */
@@ -594,6 +644,18 @@
       }
       .cadre-more-overlay.show {
         opacity: 1;
+      }
+
+      @media (min-width: 769px) {
+        .cadre-more-overlay {
+          align-items: center;
+          padding: 24px;
+        }
+        .cadre-more-sheet {
+          border-radius: 24px !important;
+          border-bottom: 1px solid rgba(255, 255, 255, 0.24) !important;
+          padding-bottom: 24px !important;
+        }
       }
 
       .cadre-more-sheet {

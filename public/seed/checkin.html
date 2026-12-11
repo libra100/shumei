@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>個人報到 - 秀明種子交換會</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/natural-farm.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <style>
+    body {
+      background:
+        radial-gradient(circle at 12% 10%, rgba(0, 243, 255, 0.08), transparent 38%),
+        radial-gradient(circle at 86% 14%, rgba(255, 161, 0, 0.08), transparent 36%),
+        linear-gradient(155deg, #07120c 0%, #0e2218 52%, #091610 100%);
+      color: #f0f4f1;
+      min-height: 100vh;
+      font-family: 'Noto Sans TC', 'Inter', sans-serif;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.02;
+      background-image: radial-gradient(#ffffff 0.75px, transparent 0.75px);
+      background-size: 16px 16px;
+      z-index: 0;
+    }
+
+    main {
+      position: relative;
+      z-index: 1;
+    }
+
+    .font-mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .clean-glass {
+      background: rgba(16, 36, 26, 0.68);
+      backdrop-filter: blur(15px);
+      -webkit-backdrop-filter: blur(15px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 1.25rem;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.32);
+    }
+
+    .interactive {
+      transition: transform 0.24s cubic-bezier(0.22, 1.4, 0.36, 1), box-shadow 0.24s ease, border-color 0.2s ease, filter 0.2s ease;
+    }
+
+    .interactive:hover:not(:disabled) {
+      transform: scale(1.02);
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.38);
+    }
+
+    .interactive:active:not(:disabled) {
+      transform: scale(0.98);
+      filter: brightness(1.1);
+      border-color: #00F3FF !important;
+      box-shadow: 0 0 10px rgba(0, 243, 255, 0.6) !important;
+    }
+
+    .mode-pill {
+      background: rgba(13, 30, 21, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #d7ebe0;
+      border-radius: 0.9rem;
+      padding: 0.72rem 0.5rem;
+      font-weight: 700;
+      font-size: 0.92rem;
+      text-align: center;
+      cursor: pointer;
+    }
+
+    .mode-pill.active {
+      background: linear-gradient(135deg, rgba(27, 67, 50, 0.92), rgba(0, 243, 255, 0.22));
+      border-color: #00F3FF;
+      color: #ffffff;
+      box-shadow: 0 0 12px rgba(0, 243, 255, 0.3);
+    }
+
+    .quota-stat-cell {
+      background: rgba(13, 30, 21, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 0.9rem;
+      padding: 0.75rem 0.5rem;
+      text-align: center;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="exchangeTopNav"></div>
+
+  <main class="container py-4 pb-5 mb-5" style="max-width: 960px;">
+    <!-- 1-Line Clean Header + Official Rule Pill -->
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+      <h1 class="h4 fw-bold text-white mb-0">
+        <i class="fa-solid fa-seedling text-info me-2"></i>現場個人報到
+      </h1>
+      <span class="badge rounded-pill px-3 py-2" style="background: rgba(255,161,0,0.14); color: #ffca3a; border: 1px solid rgba(255,161,0,0.42); font-size: 0.82rem;">
+        種子一換一 ｜ 集點卡最高 5 點
+      </span>
+    </div>
+
+    <div class="row g-4 align-items-start">
+      <!-- Left: Single-Step Minimal Check-in Form -->
+      <div class="col-lg-7">
+        <div class="clean-glass p-4">
+          <!-- 3 Mode Switches -->
+          <div class="row g-2 mb-4" role="tablist" aria-label="報到方式">
+            <div class="col-4">
+              <button type="button" id="modeProviderBtn" class="mode-pill w-100 active interactive" data-mode="provider">
+                <i class="fa-solid fa-seedling d-block mb-1 text-success"></i>我有帶種子
+              </button>
+            </div>
+            <div class="col-4">
+              <button type="button" id="modeStampBtn" class="mode-pill w-100 interactive" data-mode="stamp_card">
+                <i class="fa-solid fa-ticket d-block mb-1 text-warning"></i>我有集點卡
+              </button>
+            </div>
+            <div class="col-4">
+              <button type="button" id="modeLookupBtn" class="mode-pill w-100 interactive" data-mode="lookup">
+                <i class="fa-solid fa-magnifying-glass d-block mb-1 text-info"></i>查詢額度
+              </button>
+            </div>
+          </div>
+
+          <form id="personalCheckinForm" novalidate>
+            <!-- Essential Fields Only -->
+            <div class="mb-3">
+              <label for="checkinName" class="form-label small text-light fw-bold">姓名 <span class="text-warning">*</span></label>
+              <input type="text" id="checkinName" class="form-control form-control-lg bg-dark text-white border-secondary" placeholder="請輸入您的姓名" autocomplete="name" required>
+            </div>
+
+            <div class="mb-3">
+              <label for="checkinPhone" class="form-label small text-light fw-bold">手機號碼</label>
+              <input type="tel" id="checkinPhone" class="form-control form-control-lg bg-dark text-white border-secondary" placeholder="例：0912345678（送出自動核對既有紀錄）" autocomplete="tel">
+            </div>
+
+            <!-- Stamp Card Fields (Only when stamp_card mode is active) -->
+            <div id="stampCardFieldsWrap" class="p-3 rounded-4 mb-3 d-none" style="background: rgba(255,161,0,0.09); border: 1px solid rgba(255,161,0,0.4);">
+              <div class="row g-2">
+                <div class="col-sm-6">
+                  <label for="stampCardCode" class="form-label small text-warning fw-bold">集點卡編號 <span class="text-warning">*</span></label>
+                  <input type="text" id="stampCardCode" class="form-control bg-dark text-warning border-warning" placeholder="例：SC-2026-01">
+                </div>
+                <div class="col-sm-6">
+                  <label for="stampPoints" class="form-label small text-warning fw-bold">點數 (1~5 點) <span class="text-warning">*</span></label>
+                  <input type="number" id="stampPoints" min="1" max="5" value="3" class="form-control bg-dark text-warning fw-bold border-warning">
+                </div>
+              </div>
+              <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-2">
+                <span class="small text-warning opacity-75">實體集點卡最高 5 點（最多換 5 包）</span>
+                <div class="btn-group btn-group-sm">
+                  <button type="button" class="btn btn-outline-warning stamp-quick-btn" data-pts="1">1點</button>
+                  <button type="button" class="btn btn-outline-warning stamp-quick-btn" data-pts="2">2點</button>
+                  <button type="button" class="btn btn-outline-warning stamp-quick-btn" data-pts="3">3點</button>
+                  <button type="button" class="btn btn-outline-warning stamp-quick-btn" data-pts="5">5點</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Optional Details Collapsed by Default -->
+            <details id="optionalCheckinDetails" class="mb-4 p-3 rounded-4" style="background: rgba(13,30,21,0.55); border: 1px solid rgba(255,255,255,0.1);">
+              <summary class="small text-info fw-bold" style="cursor: pointer;">
+                選填補充資料（農莊、採種縣市、Email、種子簡介、備註）
+              </summary>
+              <div class="row g-2 mt-2 pt-2 border-top border-secondary border-opacity-25">
+                <div class="col-sm-6">
+                  <label for="checkinFarm" class="form-label small text-light mb-1">農莊 / 單位</label>
+                  <input type="text" id="checkinFarm" class="form-control form-control-sm bg-dark text-white border-secondary" placeholder="選填">
+                </div>
+                <div class="col-sm-6">
+                  <label for="checkinRegion" class="form-label small text-light mb-1">採種縣市</label>
+                  <select id="checkinRegion" class="form-select form-select-sm bg-dark text-white border-secondary"></select>
+                </div>
+                <div class="col-sm-6">
+                  <label for="checkinEmail" class="form-label small text-light mb-1">Email</label>
+                  <input type="email" id="checkinEmail" class="form-control form-control-sm bg-dark text-white border-secondary" placeholder="選填">
+                </div>
+                <div class="col-sm-6">
+                  <label for="checkinSeedName" class="form-label small text-light mb-1">本次攜帶種子簡介</label>
+                  <input type="text" id="checkinSeedName" class="form-control form-control-sm bg-dark text-white border-secondary" placeholder="例：黑柿番茄 5 包">
+                </div>
+                <div class="col-12">
+                  <label for="checkinNotes" class="form-label small text-light mb-1">備註</label>
+                  <input type="text" id="checkinNotes" class="form-control form-control-sm bg-dark text-white border-secondary" placeholder="選填">
+                </div>
+              </div>
+            </details>
+
+            <button type="submit" id="btnSubmitCheckin" class="btn btn-primary-custom w-100 py-3 fw-bold fs-6 rounded-pill interactive" style="border: 1.5px solid #00F3FF;">
+              <i class="fa-solid fa-check-circle me-2"></i>完成報到並取得入場 QR 碼
+            </button>
+          </form>
+        </div>
+      </div>
+
+      <!-- Right: Clean Personal Quota & Entry Pass QR Card -->
+      <div class="col-lg-5">
+        <div class="clean-glass p-4 text-center" id="passCardWrap">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <h2 class="h6 fw-bold text-info mb-0"><i class="fa-solid fa-qrcode me-1"></i>我的額度與入場 QR 碼</h2>
+            <span id="passStatusBadge" class="badge bg-secondary">尚未報到</span>
+          </div>
+
+          <div id="passEmptyState" class="py-4 text-light opacity-75 small">
+            <i class="fa-regular fa-id-badge fs-1 text-info opacity-50 d-block mb-2"></i>
+            填寫姓名完成報到後，立即顯示您的專屬入場 QR 碼與目前可用額度。
+          </div>
+
+          <div id="passActiveState" class="d-none">
+            <div class="fw-bold fs-4 text-white mb-1" id="passNameText">—</div>
+            <div class="small text-light opacity-75 mb-3" id="passSubMeta">—</div>
+
+            <div class="row g-2 mb-3">
+              <div class="col-4">
+                <div class="quota-stat-cell">
+                  <div class="small text-light opacity-75">核定額度</div>
+                  <div class="fs-4 fw-bold text-white font-mono" id="passQuotaTotal">0</div>
+                </div>
+              </div>
+              <div class="col-4">
+                <div class="quota-stat-cell">
+                  <div class="small text-light opacity-75">已領取</div>
+                  <div class="fs-4 fw-bold text-warning font-mono" id="passQuotaUsed">0</div>
+                </div>
+              </div>
+              <div class="col-4">
+                <div class="quota-stat-cell" style="border-color: rgba(0,243,255,0.45);">
+                  <div class="small text-info">剩餘可選</div>
+                  <div class="fs-4 fw-bold text-info font-mono" id="passQuotaRemain">0</div>
+                </div>
+              </div>
+            </div>
+
+            <div id="passExtraNote" class="small text-warning mb-3 d-none"></div>
+
+            <div class="d-inline-block p-3 bg-white rounded-4 mb-2">
+              <div id="passQrBox"></div>
+            </div>
+            <div class="small text-light opacity-75 mb-3">進場核額與離場確認時出示此 QR 碼</div>
+
+            <div class="pt-2 border-top border-secondary border-opacity-25">
+              <button type="button" id="btnSwitchParticipant" class="btn btn-link btn-sm text-light opacity-75 text-decoration-none">
+                <i class="fa-solid fa-repeat me-1"></i>切換報到者
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="/js/seed-taxonomy.js"></script>
+  <script src="/js/seed-exchange-core.js"></script>
+
+  <script>
+    (function () {
+      const Core = window.ShumeiSeedCore;
+      const Tax = window.ShumeiSeedTaxonomy;
+
+      let activeMode = 'provider'; // 'provider' | 'stamp_card' | 'lookup'
+
+      function setMode(mode) {
+        activeMode = mode;
+        document.querySelectorAll('.mode-pill').forEach(function (btn) {
+          btn.classList.toggle('active', btn.dataset.mode === mode);
+        });
+
+        const stampWrap = document.getElementById('stampCardFieldsWrap');
+        const optDetails = document.getElementById('optionalCheckinDetails');
+        const submitBtn = document.getElementById('btnSubmitCheckin');
+
+        if (mode === 'stamp_card') {
+          stampWrap.classList.remove('d-none');
+          optDetails.classList.remove('d-none');
+          submitBtn.innerHTML = '<i class="fa-solid fa-ticket me-2"></i>送出集點卡報到並取得 QR 碼';
+        } else if (mode === 'lookup') {
+          stampWrap.classList.add('d-none');
+          optDetails.classList.add('d-none');
+          submitBtn.innerHTML = '<i class="fa-solid fa-magnifying-glass me-2"></i>查詢我的目前額度與 QR 碼';
+        } else {
+          stampWrap.classList.add('d-none');
+          optDetails.classList.remove('d-none');
+          submitBtn.innerHTML = '<i class="fa-solid fa-check-circle me-2"></i>完成報到並取得入場 QR 碼';
+        }
+      }
+
+      function renderPassCard(participant) {
+        const emptyEl = document.getElementById('passEmptyState');
+        const activeEl = document.getElementById('passActiveState');
+        const badgeEl = document.getElementById('passStatusBadge');
+        const extraNote = document.getElementById('passExtraNote');
+
+        if (!participant || !participant.name) {
+          emptyEl.classList.remove('d-none');
+          activeEl.classList.add('d-none');
+          badgeEl.textContent = '尚未報到';
+          badgeEl.className = 'badge bg-secondary';
+          Core.updateNavQuotaPill(null);
+          return;
+        }
+
+        const stats = Core.getParticipantQuotaStats(participant);
+        emptyEl.classList.add('d-none');
+        activeEl.classList.remove('d-none');
+
+        badgeEl.textContent = stats.statusLabel;
+        badgeEl.className = 'badge ' + (stats.statusTone === 'success' ? 'bg-success' : (stats.statusTone === 'info' ? 'bg-info text-dark' : 'bg-warning text-dark'));
+
+        document.getElementById('passNameText').textContent = participant.name;
+        const typeText = participant.entryType === 'stamp_card' ? '集點卡入場' : '種子提供者 (1:1)';
+        document.getElementById('passSubMeta').textContent =
+          typeText + ' ｜ ' + Core.getRegionText(participant.regionCode, false) + (participant.farm ? ' ｜ ' + participant.farm : '');
+
+        document.getElementById('passQuotaTotal').textContent = String(stats.totalQuota);
+        document.getElementById('passQuotaUsed').textContent = String(stats.usedQuota);
+        document.getElementById('passQuotaRemain').textContent = String(stats.remainingQuota);
+
+        if (participant.entryType === 'stamp_card') {
+          extraNote.classList.remove('d-none');
+          extraNote.textContent = participant.stampCardVerified
+            ? '集點卡已核對通過（' + (participant.stampPoints || stats.totalQuota) + ' 點）'
+            : '集點卡（' + (participant.stampCardCode || '待填') + ' ｜ ' + (participant.stampPoints || 0) + ' 點）請於現場核對實體卡片後領取額度';
+        } else {
+          const pkgInfo = Core.getProviderCurrentPackages(participant.name, participant.uid);
+          if (pkgInfo.totalPackages > 0) {
+            extraNote.classList.remove('d-none');
+            extraNote.textContent = '本次已登錄提供 ' + pkgInfo.batchCount + ' 批次共 ' + pkgInfo.totalPackages + ' 包（依種子一換一對應 ' + pkgInfo.totalPackages + ' 包）';
+          } else {
+            extraNote.classList.add('d-none');
+          }
+        }
+
+        Core.renderQrCode(
+          document.getElementById('passQrBox'),
+          'SHUMEI-PASS|' + (participant.id || participant.uid) + '|' + participant.name,
+          156
+        );
+        Core.updateNavQuotaPill(participant);
+      }
+
+      async function restoreOwnSession() {
+        const active = Core.getActiveUser();
+        if (!active || !active.name) {
+          renderPassCard(null);
+          return;
+        }
+        const part = await Core.getParticipantById(active.participantId || active.uid);
+        if (part) {
+          renderPassCard(part);
+          document.getElementById('checkinName').value = part.name || '';
+          document.getElementById('checkinPhone').value = part.phone || '';
+        } else {
+          renderPassCard(null);
+        }
+      }
+
+      document.addEventListener('DOMContentLoaded', async function () {
+        Core.renderExchangeNav('exchangeTopNav', 'checkin', {
+          title: '秀明種子交換會',
+          subtitle: '個人報到'
+        });
+
+        if (Tax) {
+          Tax.renderRegionSelectWithOptgroups(document.getElementById('checkinRegion'), {
+            includePlaceholder: false,
+            selectedValue: 'TW03'
+          });
+        }
+
+        document.querySelectorAll('.mode-pill').forEach(function (btn) {
+          btn.addEventListener('click', function () { setMode(this.dataset.mode); });
+        });
+
+        document.querySelectorAll('.stamp-quick-btn').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            document.getElementById('stampPoints').value = this.dataset.pts;
+          });
+        });
+
+        document.getElementById('btnSwitchParticipant').addEventListener('click', function () {
+          Core.clearActiveUser();
+          document.getElementById('personalCheckinForm').reset();
+          setMode('provider');
+          renderPassCard(null);
+          Core.showToast('已清除本機顯示，可由下一位報到者填寫', 'info');
+        });
+
+        document.getElementById('personalCheckinForm').addEventListener('submit', async function (e) {
+          e.preventDefault();
+          const name = document.getElementById('checkinName').value.trim();
+          const phone = document.getElementById('checkinPhone').value.trim();
+          if (!name) {
+            Core.showToast('請輸入姓名', 'warning');
+            document.getElementById('checkinName').focus();
+            return;
+          }
+
+          const submitBtn = document.getElementById('btnSubmitCheckin');
+          const origHtml = submitBtn.innerHTML;
+          submitBtn.disabled = true;
+          submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>處理中...';
+
+          try {
+            if (activeMode === 'lookup') {
+              const allLocal = Core.readStorage(Core.STORAGE_KEYS.PARTICIPANTS, []);
+              const normPhone = Core.normalizePhone(phone);
+              const found = allLocal.find(function (p) {
+                return String(p.name || '').trim() === name && (!normPhone || !p.phone || Core.normalizePhone(p.phone) === normPhone);
+              });
+              if (found) {
+                Core.setActiveUser({
+                  uid: found.uid || found.id,
+                  participantId: found.id,
+                  name: found.name,
+                  phone: found.phone || '',
+                  farm: found.farm || '',
+                  regionCode: found.regionCode || 'TW03',
+                  regionName: found.regionName || Core.getRegionText(found.regionCode || 'TW03', false),
+                  entryType: found.entryType
+                });
+                renderPassCard(found);
+                Core.showToast('已載入「' + found.name + '」的額度與入場 QR 碼', 'success');
+              } else if (phone) {
+                const verifyRes = await Core.verifyProviderIdentity(name, phone);
+                if (verifyRes && verifyRes.matched && verifyRes.provider) {
+                  Core.showToast('已核對到既有農友「' + verifyRes.provider.name + '」，請切回「我有帶種子」完成今日報到！', 'info', 4500);
+                } else {
+                  Core.showToast('查無今日報到紀錄，請選擇「我有帶種子」或「我有集點卡」完成報到', 'warning');
+                }
+              } else {
+                Core.showToast('查無今日報到紀錄，請先完成報到', 'warning');
+              }
+              return;
+            }
+
+            let stampCode = '';
+            let stampPoints = 0;
+            if (activeMode === 'stamp_card') {
+              stampCode = document.getElementById('stampCardCode').value.trim();
+              stampPoints = parseInt(document.getElementById('stampPoints').value, 10) || 0;
+              if (!stampCode) {
+                Core.showToast('請填寫集點卡編號', 'warning');
+                return;
+              }
+              if (stampPoints < 1 || stampPoints > Core.STAMP_CARD_MAX_POINTS) {
+                Core.showToast('集點卡最高 5 點（最多換 5 包），請填寫 1~5 點！', 'danger');
+                return;
+              }
+            }
+
+            // 背景自動核對農友名冊（免多按一顆核對按鈕）
+            let matchedProvider = null;
+            if (phone) {
+              const verifyRes = await Core.verifyProviderIdentity(name, phone).catch(function () { return null; });
+              if (verifyRes && verifyRes.matched && verifyRes.provider) {
+                matchedProvider = verifyRes.provider;
+              }
+            }
+
+            const farmVal = document.getElementById('checkinFarm').value.trim() || (matchedProvider && matchedProvider.farm) || '';
+            const regionVal = document.getElementById('checkinRegion').value || (matchedProvider && matchedProvider.regionCode) || 'TW03';
+
+            const res = await Core.registerParticipant({
+              name: name,
+              phone: phone,
+              email: document.getElementById('checkinEmail').value.trim(),
+              farm: farmVal,
+              regionCode: regionVal,
+              providerId: (matchedProvider && matchedProvider.id) || '',
+              providerVerified: Boolean(matchedProvider),
+              entryType: activeMode,
+              seedName: document.getElementById('checkinSeedName').value.trim(),
+              stampCardCode: stampCode,
+              stampPoints: stampPoints,
+              notes: document.getElementById('checkinNotes').value.trim()
+            });
+
+            if (res.ok) {
+              renderPassCard(res.participant);
+              const matchHint = matchedProvider ? '（已自動核對農友資料）' : '';
+              Core.showToast('🎉 「' + res.participant.name + '」報到完成！' + matchHint, 'success');
+            } else {
+              Core.showToast(res.error || '報到失敗，請稍後再試', 'danger');
+            }
+          } finally {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = origHtml;
+          }
+        });
+
+        await restoreOwnSession();
+      });
+    })();
+  </script>
+</body>
+
+</html>

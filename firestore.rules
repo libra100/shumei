@@ -131,39 +131,149 @@ rules_version = '2';
 //     Access: isSignedIn() create (own uid); isFarmStaff() read/update/delete
 //
 // 21. Collection: seed_temp_vault/{docId}
-//     Fields: id (string, required, 1..128), tempCode (string, required, 1..128),
+//     Fields: id (string, required, 1..128), tempId (string, <= 128),
+//             tempCode (string, required, 1..128), seedCode (string, <= 128),
 //             seedName (string, required, 1..200), family (string, required, 1..100),
-//             variety (string, <= 200), harvestDate (string, <= 64), generation (int, 0..1000),
+//             cropFamilyCode (string, <= 20), cropFamilyName (string, <= 100),
+//             variety (string, <= 200), varietyCode (string, <= 32), scientificName (string, <= 200),
+//             harvestDate (string, <= 64), generation (int, 0..1000),
 //             method (string, <= 100), packages (int, required, 1..10000),
-//             grams (int, required, 0..1000000), providerName (string, required, 1..100),
+//             remainingPackages (int, 0..10000), claimedPackages (int, 0..10000),
+//             grams (number, optional, 0..1000000), providerName (string, required, 1..100),
+//             providerId (string, <= 128), farm (string, <= 200),
 //             phone (string, <= 50), email (string, <= 254), region (string, <= 100),
+//             regionCode (string, <= 32), regionName (string, <= 100),
 //             traits (list, <= 20), notes (string, <= 2000), uid (string, required, <= 128, immutable),
-//             status (string, required, 'pending_review' on create),
+//             status (string, required, 'pending_review' on non-staff create;
+//             'pending_review'|'verified'|'available'|'fully_exchanged'|'archived_to_bank'|'rejected'),
 //             storageLocation (string, <= 200), officialCode (string, <= 128),
+//             eventSession (string, <= 64), source (string, <= 64),
 //             inspectorNotes (string, <= 2000), createdAt (timestamp|string, <= 64, immutable),
-//             archivedAt (timestamp|string, <= 64)
-//     Access: isFarmStaff() or owner read; isSignedIn() create (own uid & status == 'pending_review');
+//             updatedAt (timestamp|string, <= 64), archivedAt (timestamp|string, <= 64)
+//     Access: isFarmStaff() or owner read; isFarmStaff() or signed-in create (own uid & status == 'pending_review');
 //             isFarmStaff() update/delete
 //
-// 22. Collection: seeds/{docId}
+// 21a. Collection: seed_temp_catalog/{docId} (Public-safe catalog; ZERO phone/email PII)
+//      Fields: id (string, required, 1..128), tempId (string, <= 128),
+//              tempCode (string, required, 1..128), seedCode (string, <= 128),
+//              officialCode (string, <= 128), seedName (string, required, 1..200),
+//              family (string, required, 1..100), cropFamilyCode (string, <= 20),
+//              cropFamilyName (string, <= 100), variety (string, <= 200),
+//              varietyCode (string, <= 32), scientificName (string, <= 200),
+//              harvestDate (string, <= 64), generation (int, 0..1000),
+//              method (string, <= 100), packages (int, required, 1..10000),
+//              remainingPackages (int, required, 0..10000), claimedPackages (int, required, 0..10000),
+//              providerAlias (string, required, 1..100), providerId (string, <= 128),
+//              farm (string, <= 200), region (string, <= 100), regionCode (string, <= 32),
+//              regionName (string, <= 100), traits (list, <= 20), notes (string, <= 2000),
+//              storageLocation (string, <= 200), eventSession (string, <= 64), source (string, <= 64),
+//              uid (string, required, 1..128, immutable),
+//              status (string, required, 'pending_review'|'verified'|'available'|'fully_exchanged'|'archived_to_bank'|'rejected'),
+//              createdAt (timestamp|string, <= 64, immutable), updatedAt (timestamp|string, <= 64)
+//      Access: public read; isFarmStaff() or signed-in create (own uid, pending_review, remainingPackages == packages, claimedPackages == 0);
+//              isFarmStaff() update or signed-in claim decrement update; isFarmStaff() delete
+//
+// 21b. Collection: seed_swap_claims/{docId} (Outgoing seed claim records)
+//      Fields: id (string, required, 1..128), tempId (string, <= 128),
+//              claimCode (string, required, 1..128), vaultItemId (string, required, 1..128),
+//              tempCode (string, required, 1..128), seedCode (string, <= 128),
+//              officialCode (string, <= 128), seedName (string, required, 1..200),
+//              varietyCode (string, <= 32), cropFamilyCode (string, <= 20),
+//              cropFamilyName (string, <= 100), regionName (string, <= 100),
+//              eventSession (string, <= 64), participantId (string, <= 128),
+//              claimantName (string, required, 1..100), claimantPhone (string, <= 50),
+//              targetRegion (string, <= 100), packagesClaimed (int, required, 1..1000),
+//              status (string, <= 64), confirmedBy (string, <= 128),
+//              confirmedAt (timestamp|string, <= 64), notes (string, <= 1000),
+//              uid (string, required, 1..128, immutable), createdAt (timestamp|string, <= 64, immutable),
+//              updatedAt (timestamp|string, <= 64)
+//      Access: isFarmStaff() or owner read; isFarmStaff() or signed-in create (own uid); isFarmStaff() update/delete
+//
+// 22. Collection: seeds/{docId} (Official permanent seed bank; ZERO PII)
 //     Fields: id (string, required, 1..128), name (string, required, 1..200),
-//             shumeiCode (string, <= 128), family (string, <= 100), generation (int, 0..1000),
-//             harvester (string, <= 100), harvestYear (int, 1900..2200),
-//             packages (int, 0..100000), quantityGrams (int, 0..10000000),
-//             storageLocationId (string, <= 128), climateAttributes (list, <= 30),
-//             sourceEvent (string, <= 200), createdAt (timestamp|string, <= 64)
+//             shumeiCode (string, <= 128), seedCode (string, <= 128), tempCode (string, <= 128),
+//             family (string, <= 100), cropFamilyCode (string, <= 20), cropFamilyName (string, <= 100),
+//             variety (string, <= 200), varietyCode (string, <= 32), scientificName (string, <= 200),
+//             farmingMethod (string, <= 100), farmingMethodCode (string, <= 20),
+//             generation (int, 0..1000), harvester (string, <= 100), providerId (string, <= 128),
+//             farm (string, <= 200), harvestDate (string, <= 64), harvestYear (int, 1900..2200),
+//             regionCode (string, <= 32), regionName (string, <= 100), county (string, <= 100),
+//             district (string, <= 100), packages (int, 0..100000), gramsPerPackage (int, 0..100000),
+//             quantityGrams (int, 0..10000000), germinationRate (number, 0..100),
+//             storageLocationId (string, <= 128), storageCondition (string, <= 200),
+//             weatherContext (string, <= 1000), productionLog (string, <= 2000),
+//             climateAttributes (list, <= 30), sourceEvent (string, <= 200),
+//             eventSession (string, <= 64), status (string, <= 50), notes (string, <= 2000),
+//             createdAt (timestamp|string, <= 64), updatedAt (timestamp|string, <= 64)
 //     Access: public read, isFarmStaff() write
 //
-// 23. Collection: exchange_participants/{docId}
-//     Document ID: User UID
-//     Fields: name (string, required, 1..100), phone (string, required, 1..50),
-//             seedName (string, required, 1..200), variety (string, <= 200),
-//             weight (int, required, 0..1000000), quota (int, required, 0 on create, 0..1000),
-//             selectedBags (list, required, empty on create, <= 200),
-//             status (string, required, 'pending'|'active'|'completed', 'pending' on create),
-//             timestamp (timestamp, immutable), updatedAt (timestamp)
-//     Access: isFarmStaff() or owner read; owner create (pending & quota == 0);
-//             isFarmStaff() or active owner (selectedBags, updatedAt only) update; isFarmStaff() delete
+// 23. Collection: exchange_participants/{docId} (Contains Participant PII)
+//     Document ID: User UID or staff walk-in ID
+//     Fields: name (string, required, 1..100), phone (string, <= 50), email (string, <= 254),
+//             seedName (string, <= 200), variety (string, <= 200), weight (number, 0..1000000),
+//             quota (int, required, 0 on non-staff create, 0..1000), usedQuota (int, 0..1000),
+//             selectedBags (list, <= 200), claimedItems (list, <= 200),
+//             status (string, required, 'pending'|'active'|'completed', 'pending' on non-staff create),
+//             entryType (string, 'provider'|'stamp_card'|'existing_quota'|'staff_walkin'),
+//             farm (string, <= 200), regionCode (string, <= 32), regionName (string, <= 100),
+//             providerId (string, <= 128), providerVerified (bool),
+//             stampCardCode (string, <= 100), stampPoints (int, 0..5), stampCardVerified (bool),
+//             verifiedBy (string, <= 128), verifiedAt (timestamp|string, <= 64),
+//             checkedOutAt (timestamp|string, <= 64), checkedOutBy (string, <= 128),
+//             eventSession (string, <= 64), notes (string, <= 1000),
+//             uid (string, <= 128), legacyUid (string, <= 128), quotaLogs (list, <= 50),
+//             timestamp (timestamp|string, <= 64, immutable),
+//             createdAt (timestamp|string, <= 64, immutable), updatedAt (timestamp|string, <= 64)
+//     Access: isFarmStaff() or owner read; isFarmStaff() or owner create (pending, quota == 0, unverified);
+//             isFarmStaff() update, active owner cart/claim/checkout update, or pending owner profile update;
+//             isFarmStaff() delete
+//
+// 23a. Collection: SeedExchange/{docId} (Summary metadata & atomic counters; ZERO PII)
+//      Subcollection: SeedExchange/SeedExchange/Meta/{docId} (Import manifests e.g. backup_2025_12; ZERO PII)
+//      Fields: Dynamic non-PII summary/counter/manifest fields (<= 500 keys; phone/email/tel/address strictly forbidden)
+//      Access: SeedExchange/{docId}: read if docId != 'counters' || isSignedIn(); Meta: isSignedIn() read;
+//              isFarmStaff() create/update/delete
+//
+// 23b. Subcollection: SeedExchange/SeedExchange/Provide/{docId} (Historical 2025-12 + 2026 live provides; ZERO PII)
+//      Fields: provider (string, required, 1..100), providerName/providerAlias (<= 100),
+//              itemNumber (int, 0..1000000), documentId/id/tempId/providerId/providerUid/uid/editorUid (<= 128),
+//              packagingNumber/legacyBatchNumber (<= 64), numberOfPackages/packages/remainingPackages/
+//              claimedPackages/claimedCount (int, 0..100000), date/eventDate/importedAt/createdAt/updatedAt
+//              (timestamp|string, <= 64), eventSession/eventTag/status/source/sourceSystem/harvestDate (<= 64),
+//              eventId/seedCode/shumeiCode/officialCode/tempCode/sourceBackupDriveId/enrichedFromDriveId (<= 128),
+//              cropName/seedName/subVariety/variety/varietyDisplayName/scientificName/farm/storageLocation (<= 200),
+//              cropFamilyCode/farmingMethodCode (<= 20), varietyCode/regionCode (<= 32),
+//              cropFamilyName/family/farmingMethod/method/county/district/regionName/region (<= 100),
+//              generation (int, 0..1000), grams (number, 0..1000000), traits (list, <= 20),
+//              notes (string, <= 2000), isHistorical (bool)
+//      Access: public read; isFarmStaff() or signed-in owner create; isFarmStaff() update,
+//              owner pending/Editing update, or signed-in stock claim decrement update; isFarmStaff() delete
+//
+// 23c. Subcollection: SeedExchange/SeedExchange/Receive/{docId} (Historical 2025-12 + 2026 live exit claims; ZERO PII)
+//      Fields: claimantName (string, required, 1..100), claimQuantity (int, required, 1..1000),
+//              itemNumber (int, 0..1000000), transactionId/receiptCode/id/claimantUid/uid/participantId/
+//              seedId/seedCode/tempCode/eventId/confirmedBy/sourceBackupDriveId (<= 128),
+//              seedPackagingNumber/status/eventSession/eventTag/source/sourceSystem (<= 64),
+//              seedProvider (<= 100), seedName/cropName/variety (<= 200), cropFamilyCode/regionCode (<= 32),
+//              notes (<= 1000), isAnonymousLegacy/isHistorical (bool),
+//              claimDate/eventDate/confirmedAt/importedAt/createdAt/updatedAt (timestamp|string, <= 64)
+//      Access: isSignedIn() read; isFarmStaff() or signed-in owner create; isFarmStaff() update/delete
+//
+// 23d. Collection: seed_exchange_members_2025_12/{docId} (Historical 2025-12 member participation stats; ZERO PII)
+//      Fields: name (string, required, 1..100), id/memberDocId/uid/legacyUid/sourceBackupDriveId (<= 128),
+//              nameLower/role (<= 100), eventTag/eventSession/source (<= 64),
+//              hasOfficialUid/isHistorical (bool), providedCount/providedPackages/receivedCount/receivedPackages/
+//              provided_count/provided_packages/received_count/received_packages (int, 0..100000),
+//              firstActive/lastActive/first_active/last_active/importedAt/updatedAt (timestamp|string, <= 64)
+//      Access: isSignedIn() read; isFarmStaff() create/update/delete
+//
+// 23e. Collection: seed_providers_registry/{providerId} (Real provider roster WITH phone/email PII; STRICT STAFF-ONLY)
+//      Fields: name (string, required, 1..100), id (<= 128), nameLower (<= 100), phone (<= 50),
+//              phoneDigits (<= 32), email (<= 254), farm (<= 200), regionCode (<= 32),
+//              regionName/district/role (<= 100), experience (<= 200), specialty (<= 500),
+//              notes (<= 2000), containsPII (bool), accessLevel/source (<= 64),
+//              sourceBackupDriveId (<= 128), createDate/importedAt/createdAt/updatedAt (timestamp|string, <= 64)
+//      Access: STRICT isFarmStaff() ONLY (read/create/update/delete); denied to public & regular users
 //
 // 24. Collection: system_feedbacks/{docId}
 //     Fields: content (string, required, 1..2000), userName (string, <= 100),
@@ -582,51 +692,186 @@ service cloud.firestore {
 
     function isValidSeedTempVault(data) {
       return hasRequiredFields([
-          'id', 'tempCode', 'seedName', 'family', 'packages', 'grams',
+          'id', 'tempCode', 'seedName', 'family', 'packages',
           'providerName', 'uid', 'status'
         ]) &&
         hasOnlyAllowedFields([
-          'id', 'tempCode', 'seedName', 'family', 'variety', 'harvestDate',
-          'generation', 'method', 'packages', 'grams', 'providerName',
-          'phone', 'email', 'region', 'traits', 'notes', 'uid', 'status',
-          'storageLocation', 'officialCode', 'createdAt', 'inspectorNotes', 'archivedAt'
+          'id', 'tempId', 'tempCode', 'seedCode', 'seedName', 'family',
+          'cropFamilyCode', 'cropFamilyName', 'variety', 'varietyCode',
+          'scientificName', 'harvestDate', 'generation', 'method',
+          'packages', 'remainingPackages', 'claimedPackages', 'grams',
+          'providerName', 'providerId', 'farm', 'phone', 'email',
+          'region', 'regionCode', 'regionName', 'traits', 'notes',
+          'uid', 'status', 'storageLocation', 'officialCode',
+          'eventSession', 'source', 'createdAt', 'updatedAt',
+          'inspectorNotes', 'archivedAt'
         ]) &&
         isValidString(data.id, 1, 128) &&
+        isOptionalString(data, 'tempId', 0, 128) &&
         isValidString(data.tempCode, 1, 128) &&
+        isOptionalString(data, 'seedCode', 0, 128) &&
         isValidString(data.seedName, 1, 200) &&
         isValidString(data.family, 1, 100) &&
+        isOptionalString(data, 'cropFamilyCode', 0, 20) &&
+        isOptionalString(data, 'cropFamilyName', 0, 100) &&
         isOptionalString(data, 'variety', 0, 200) &&
+        isOptionalString(data, 'varietyCode', 0, 32) &&
+        isOptionalString(data, 'scientificName', 0, 200) &&
         isOptionalString(data, 'harvestDate', 0, 64) &&
         isOptionalInt(data, 'generation', 0, 1000) &&
         isOptionalString(data, 'method', 0, 100) &&
         isValidInt(data.packages, 1, 10000) &&
-        isValidInt(data.grams, 0, 1000000) &&
+        isOptionalInt(data, 'remainingPackages', 0, 10000) &&
+        isOptionalInt(data, 'claimedPackages', 0, 10000) &&
+        isOptionalNumber(data, 'grams', 0, 1000000) &&
         isValidString(data.providerName, 1, 100) &&
+        isOptionalString(data, 'providerId', 0, 128) &&
+        isOptionalString(data, 'farm', 0, 200) &&
         isOptionalString(data, 'phone', 0, 50) &&
         isOptionalString(data, 'email', 0, 254) &&
         isOptionalString(data, 'region', 0, 100) &&
+        isOptionalString(data, 'regionCode', 0, 32) &&
+        isOptionalString(data, 'regionName', 0, 100) &&
         isOptionalList(data, 'traits', 20) &&
         isOptionalString(data, 'notes', 0, 2000) &&
         isValidString(data.uid, 1, 128) &&
-        data.status in ['pending_review', 'archived_to_bank', 'rejected'] &&
+        data.status in [
+          'pending_review', 'verified', 'available',
+          'fully_exchanged', 'archived_to_bank', 'rejected'
+        ] &&
         isOptionalString(data, 'storageLocation', 0, 200) &&
         isOptionalString(data, 'officialCode', 0, 128) &&
+        isOptionalString(data, 'eventSession', 0, 64) &&
+        isOptionalString(data, 'source', 0, 64) &&
         isOptionalTimestampOrDateStr(data, 'createdAt') &&
+        isOptionalTimestampOrDateStr(data, 'updatedAt') &&
         isOptionalString(data, 'inspectorNotes', 0, 2000) &&
         isOptionalTimestampOrDateStr(data, 'archivedAt');
     }
 
+    function isValidSeedTempCatalog(data) {
+      return hasRequiredFields([
+          'id', 'tempCode', 'seedName', 'family', 'packages',
+          'remainingPackages', 'claimedPackages', 'providerAlias', 'uid', 'status'
+        ]) &&
+        hasOnlyAllowedFields([
+          'id', 'tempId', 'tempCode', 'seedCode', 'officialCode',
+          'seedName', 'family', 'cropFamilyCode', 'cropFamilyName',
+          'variety', 'varietyCode', 'scientificName', 'harvestDate',
+          'generation', 'method', 'packages', 'remainingPackages',
+          'claimedPackages', 'providerAlias', 'providerId', 'farm',
+          'region', 'regionCode', 'regionName', 'traits', 'notes',
+          'storageLocation', 'eventSession', 'source',
+          'uid', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.id, 1, 128) &&
+        isOptionalString(data, 'tempId', 0, 128) &&
+        isValidString(data.tempCode, 1, 128) &&
+        isOptionalString(data, 'seedCode', 0, 128) &&
+        isOptionalString(data, 'officialCode', 0, 128) &&
+        isValidString(data.seedName, 1, 200) &&
+        isValidString(data.family, 1, 100) &&
+        isOptionalString(data, 'cropFamilyCode', 0, 20) &&
+        isOptionalString(data, 'cropFamilyName', 0, 100) &&
+        isOptionalString(data, 'variety', 0, 200) &&
+        isOptionalString(data, 'varietyCode', 0, 32) &&
+        isOptionalString(data, 'scientificName', 0, 200) &&
+        isOptionalString(data, 'harvestDate', 0, 64) &&
+        isOptionalInt(data, 'generation', 0, 1000) &&
+        isOptionalString(data, 'method', 0, 100) &&
+        isValidInt(data.packages, 1, 10000) &&
+        isValidInt(data.remainingPackages, 0, 10000) &&
+        isValidInt(data.claimedPackages, 0, 10000) &&
+        isValidString(data.providerAlias, 1, 100) &&
+        isOptionalString(data, 'providerId', 0, 128) &&
+        isOptionalString(data, 'farm', 0, 200) &&
+        isOptionalString(data, 'region', 0, 100) &&
+        isOptionalString(data, 'regionCode', 0, 32) &&
+        isOptionalString(data, 'regionName', 0, 100) &&
+        isOptionalList(data, 'traits', 20) &&
+        isOptionalString(data, 'notes', 0, 2000) &&
+        isOptionalString(data, 'storageLocation', 0, 200) &&
+        isOptionalString(data, 'eventSession', 0, 64) &&
+        isOptionalString(data, 'source', 0, 64) &&
+        isValidString(data.uid, 1, 128) &&
+        data.status in [
+          'pending_review', 'verified', 'available',
+          'fully_exchanged', 'archived_to_bank', 'rejected'
+        ] &&
+        isOptionalTimestampOrDateStr(data, 'createdAt') &&
+        isOptionalTimestampOrDateStr(data, 'updatedAt');
+    }
+
+    function isValidSeedSwapClaim(data) {
+      return hasRequiredFields([
+          'id', 'claimCode', 'vaultItemId', 'tempCode', 'seedName',
+          'claimantName', 'packagesClaimed', 'uid'
+        ]) &&
+        hasOnlyAllowedFields([
+          'id', 'tempId', 'claimCode', 'vaultItemId', 'tempCode',
+          'seedCode', 'officialCode', 'seedName', 'varietyCode',
+          'cropFamilyCode', 'cropFamilyName', 'claimantName',
+          'claimantPhone', 'targetRegion', 'regionName', 'packagesClaimed',
+          'eventSession', 'participantId', 'status', 'confirmedBy',
+          'confirmedAt', 'notes', 'uid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.id, 1, 128) &&
+        isOptionalString(data, 'tempId', 0, 128) &&
+        isValidString(data.claimCode, 1, 128) &&
+        isValidString(data.vaultItemId, 1, 128) &&
+        isValidString(data.tempCode, 1, 128) &&
+        isOptionalString(data, 'seedCode', 0, 128) &&
+        isOptionalString(data, 'officialCode', 0, 128) &&
+        isValidString(data.seedName, 1, 200) &&
+        isOptionalString(data, 'varietyCode', 0, 32) &&
+        isOptionalString(data, 'cropFamilyCode', 0, 20) &&
+        isOptionalString(data, 'cropFamilyName', 0, 100) &&
+        isValidString(data.claimantName, 1, 100) &&
+        isOptionalString(data, 'claimantPhone', 0, 50) &&
+        isOptionalString(data, 'targetRegion', 0, 100) &&
+        isOptionalString(data, 'regionName', 0, 100) &&
+        isValidInt(data.packagesClaimed, 1, 1000) &&
+        isOptionalString(data, 'eventSession', 0, 64) &&
+        isOptionalString(data, 'participantId', 0, 128) &&
+        isOptionalString(data, 'status', 0, 64) &&
+        isOptionalString(data, 'confirmedBy', 0, 128) &&
+        isOptionalTimestampOrDateStr(data, 'confirmedAt') &&
+        isOptionalString(data, 'notes', 0, 1000) &&
+        isValidString(data.uid, 1, 128) &&
+        isOptionalTimestampOrDateStr(data, 'createdAt') &&
+        isOptionalTimestampOrDateStr(data, 'updatedAt');
+    }
+
     function isValidSeed(data) {
       return hasRequiredFields(['id', 'name']) &&
+        !('phone' in data) &&
+        !('email' in data) &&
+        !('tel' in data) &&
+        !('address' in data) &&
+        !('adress' in data) &&
         isValidString(data.id, 1, 128) &&
         isValidString(data.name, 1, 200) &&
         isOptionalString(data, 'shumeiCode', 0, 128) &&
+        isOptionalString(data, 'seedCode', 0, 128) &&
+        isOptionalString(data, 'tempCode', 0, 128) &&
         isOptionalString(data, 'family', 0, 100) &&
+        isOptionalString(data, 'cropFamilyCode', 0, 20) &&
+        isOptionalString(data, 'cropFamilyName', 0, 100) &&
         isOptionalString(data, 'variety', 0, 200) &&
+        isOptionalString(data, 'varietyCode', 0, 32) &&
         isOptionalString(data, 'scientificName', 0, 200) &&
+        isOptionalString(data, 'farmingMethod', 0, 100) &&
+        isOptionalString(data, 'farmingMethodCode', 0, 20) &&
         isOptionalInt(data, 'generation', 0, 1000) &&
         isOptionalString(data, 'harvester', 0, 100) &&
+        isOptionalString(data, 'providerId', 0, 128) &&
+        isOptionalString(data, 'farm', 0, 200) &&
+        isOptionalString(data, 'harvestDate', 0, 64) &&
         isOptionalInt(data, 'harvestYear', 1900, 2200) &&
+        isOptionalString(data, 'regionCode', 0, 32) &&
+        isOptionalString(data, 'regionName', 0, 100) &&
+        isOptionalString(data, 'county', 0, 100) &&
+        isOptionalString(data, 'district', 0, 100) &&
         isOptionalInt(data, 'packages', 0, 100000) &&
         isOptionalInt(data, 'gramsPerPackage', 0, 100000) &&
         isOptionalInt(data, 'quantityGrams', 0, 10000000) &&
@@ -637,30 +882,261 @@ service cloud.firestore {
         isOptionalString(data, 'productionLog', 0, 2000) &&
         isOptionalList(data, 'climateAttributes', 30) &&
         isOptionalString(data, 'sourceEvent', 0, 200) &&
+        isOptionalString(data, 'eventSession', 0, 64) &&
         isOptionalString(data, 'status', 0, 50) &&
+        isOptionalString(data, 'notes', 0, 2000) &&
         isOptionalTimestampOrDateStr(data, 'createdAt') &&
         isOptionalTimestampOrDateStr(data, 'updatedAt');
     }
 
     function isValidExchangeParticipant(data) {
-      return hasRequiredFields([
-          'name', 'phone', 'seedName', 'weight', 'quota', 'selectedBags', 'status'
-        ]) &&
+      return hasRequiredFields(['name', 'quota', 'status']) &&
         hasOnlyAllowedFields([
-          'name', 'phone', 'seedName', 'variety', 'weight', 'quota',
-          'selectedBags', 'status', 'timestamp', 'updatedAt'
+          'name', 'phone', 'email', 'seedName', 'variety', 'weight', 'quota', 'usedQuota',
+          'selectedBags', 'claimedItems', 'status', 'entryType', 'farm', 'regionCode', 'regionName',
+          'providerId', 'providerVerified', 'stampCardCode', 'stampPoints', 'stampCardVerified',
+          'verifiedBy', 'verifiedAt', 'checkedOutAt', 'checkedOutBy', 'eventSession', 'notes',
+          'uid', 'legacyUid', 'quotaLogs', 'timestamp', 'createdAt', 'updatedAt'
         ]) &&
         isValidString(data.name, 1, 100) &&
-        isValidString(data.phone, 1, 50) &&
-        isValidString(data.seedName, 1, 200) &&
-        isOptionalString(data, 'variety', 0, 200) &&
-        isValidInt(data.weight, 0, 1000000) &&
         isValidInt(data.quota, 0, 1000) &&
-        data.selectedBags is list &&
-        data.selectedBags.size() <= 200 &&
         data.status in ['pending', 'active', 'completed'] &&
-        isOptionalTimestamp(data, 'timestamp') &&
-        isOptionalTimestamp(data, 'updatedAt');
+        isOptionalString(data, 'phone', 0, 50) &&
+        isOptionalString(data, 'email', 0, 254) &&
+        isOptionalString(data, 'seedName', 0, 200) &&
+        isOptionalString(data, 'variety', 0, 200) &&
+        isOptionalNumber(data, 'weight', 0, 1000000) &&
+        isOptionalInt(data, 'usedQuota', 0, 1000) &&
+        isOptionalList(data, 'selectedBags', 200) &&
+        isOptionalList(data, 'claimedItems', 200) &&
+        (!('entryType' in data) || data.entryType in ['provider', 'stamp_card', 'existing_quota', 'staff_walkin']) &&
+        isOptionalString(data, 'farm', 0, 200) &&
+        isOptionalString(data, 'regionCode', 0, 32) &&
+        isOptionalString(data, 'regionName', 0, 100) &&
+        isOptionalString(data, 'providerId', 0, 128) &&
+        isOptionalBool(data, 'providerVerified') &&
+        isOptionalString(data, 'stampCardCode', 0, 100) &&
+        isOptionalInt(data, 'stampPoints', 0, 5) &&
+        isOptionalBool(data, 'stampCardVerified') &&
+        isOptionalString(data, 'verifiedBy', 0, 128) &&
+        isOptionalTimestampOrDateStr(data, 'verifiedAt') &&
+        isOptionalTimestampOrDateStr(data, 'checkedOutAt') &&
+        isOptionalString(data, 'checkedOutBy', 0, 128) &&
+        isOptionalString(data, 'eventSession', 0, 64) &&
+        isOptionalString(data, 'notes', 0, 1000) &&
+        isOptionalString(data, 'uid', 0, 128) &&
+        isOptionalString(data, 'legacyUid', 0, 128) &&
+        isOptionalList(data, 'quotaLogs', 50) &&
+        isOptionalTimestampOrDateStr(data, 'timestamp') &&
+        isOptionalTimestampOrDateStr(data, 'createdAt') &&
+        isOptionalTimestampOrDateStr(data, 'updatedAt');
+    }
+
+    function isValidSeedExchangeMeta(data) {
+      return data.keys().size() <= 500 &&
+        !('phone' in data) &&
+        !('phoneDigits' in data) &&
+        !('email' in data) &&
+        !('tel' in data) &&
+        !('address' in data) &&
+        !('adress' in data) &&
+        isOptionalTimestampOrDateStr(data, 'createdAt') &&
+        isOptionalTimestampOrDateStr(data, 'updatedAt') &&
+        isOptionalTimestampOrDateStr(data, 'importedAt');
+    }
+
+    function isValidSeedExchangeProvide(data) {
+      return hasRequiredFields(['provider']) &&
+        hasOnlyAllowedFields([
+          'itemNumber', 'documentId', 'id', 'tempId', 'provider', 'providerName', 'providerAlias',
+          'providerId', 'providerUid', 'uid', 'editorUid',
+          'packagingNumber', 'legacyBatchNumber', 'numberOfPackages', 'packages', 'remainingPackages',
+          'claimedPackages', 'claimedCount', 'date', 'eventDate', 'eventSession', 'eventTag', 'eventId',
+          'status', 'seedCode', 'shumeiCode', 'officialCode', 'tempCode', 'cropName', 'seedName',
+          'subVariety', 'variety', 'varietyDisplayName', 'cropFamilyCode', 'cropFamilyName', 'family',
+          'varietyCode', 'scientificName', 'farmingMethod', 'farmingMethodCode', 'method', 'generation',
+          'harvestDate', 'county', 'district', 'regionCode', 'regionName', 'region', 'farm', 'grams',
+          'traits', 'storageLocation', 'notes', 'source', 'sourceSystem', 'sourceBackupDriveId',
+          'enrichedFromDriveId', 'isHistorical', 'importedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.provider, 1, 100) &&
+        isOptionalInt(data, 'itemNumber', 0, 1000000) &&
+        isOptionalString(data, 'documentId', 0, 128) &&
+        isOptionalString(data, 'id', 0, 128) &&
+        isOptionalString(data, 'tempId', 0, 128) &&
+        isOptionalString(data, 'providerName', 0, 100) &&
+        isOptionalString(data, 'providerAlias', 0, 100) &&
+        isOptionalString(data, 'providerId', 0, 128) &&
+        isOptionalString(data, 'providerUid', 0, 128) &&
+        isOptionalString(data, 'uid', 0, 128) &&
+        isOptionalString(data, 'editorUid', 0, 128) &&
+        isOptionalString(data, 'packagingNumber', 0, 64) &&
+        isOptionalString(data, 'legacyBatchNumber', 0, 64) &&
+        isOptionalInt(data, 'numberOfPackages', 0, 100000) &&
+        isOptionalInt(data, 'packages', 0, 100000) &&
+        isOptionalInt(data, 'remainingPackages', 0, 100000) &&
+        isOptionalInt(data, 'claimedPackages', 0, 100000) &&
+        isOptionalInt(data, 'claimedCount', 0, 100000) &&
+        isOptionalTimestampOrDateStr(data, 'date') &&
+        isOptionalTimestampOrDateStr(data, 'eventDate') &&
+        isOptionalString(data, 'eventSession', 0, 64) &&
+        isOptionalString(data, 'eventTag', 0, 64) &&
+        isOptionalString(data, 'eventId', 0, 128) &&
+        isOptionalString(data, 'status', 0, 64) &&
+        isOptionalString(data, 'seedCode', 0, 128) &&
+        isOptionalString(data, 'shumeiCode', 0, 128) &&
+        isOptionalString(data, 'officialCode', 0, 128) &&
+        isOptionalString(data, 'tempCode', 0, 128) &&
+        isOptionalString(data, 'cropName', 0, 200) &&
+        isOptionalString(data, 'seedName', 0, 200) &&
+        isOptionalString(data, 'subVariety', 0, 200) &&
+        isOptionalString(data, 'variety', 0, 200) &&
+        isOptionalString(data, 'varietyDisplayName', 0, 200) &&
+        isOptionalString(data, 'cropFamilyCode', 0, 20) &&
+        isOptionalString(data, 'cropFamilyName', 0, 100) &&
+        isOptionalString(data, 'family', 0, 100) &&
+        isOptionalString(data, 'varietyCode', 0, 32) &&
+        isOptionalString(data, 'scientificName', 0, 200) &&
+        isOptionalString(data, 'farmingMethod', 0, 100) &&
+        isOptionalString(data, 'farmingMethodCode', 0, 20) &&
+        isOptionalString(data, 'method', 0, 100) &&
+        isOptionalInt(data, 'generation', 0, 1000) &&
+        isOptionalString(data, 'harvestDate', 0, 64) &&
+        isOptionalString(data, 'county', 0, 100) &&
+        isOptionalString(data, 'district', 0, 100) &&
+        isOptionalString(data, 'regionCode', 0, 32) &&
+        isOptionalString(data, 'regionName', 0, 100) &&
+        isOptionalString(data, 'region', 0, 100) &&
+        isOptionalString(data, 'farm', 0, 200) &&
+        isOptionalNumber(data, 'grams', 0, 1000000) &&
+        isOptionalList(data, 'traits', 20) &&
+        isOptionalString(data, 'storageLocation', 0, 200) &&
+        isOptionalString(data, 'notes', 0, 2000) &&
+        isOptionalString(data, 'source', 0, 64) &&
+        isOptionalString(data, 'sourceSystem', 0, 64) &&
+        isOptionalString(data, 'sourceBackupDriveId', 0, 128) &&
+        isOptionalString(data, 'enrichedFromDriveId', 0, 128) &&
+        isOptionalBool(data, 'isHistorical') &&
+        isOptionalTimestampOrDateStr(data, 'importedAt') &&
+        isOptionalTimestampOrDateStr(data, 'createdAt') &&
+        isOptionalTimestampOrDateStr(data, 'updatedAt');
+    }
+
+    function isValidSeedExchangeReceive(data) {
+      return hasRequiredFields(['claimantName', 'claimQuantity']) &&
+        hasOnlyAllowedFields([
+          'itemNumber', 'transactionId', 'receiptCode', 'id', 'claimantName', 'claimantUid',
+          'uid', 'participantId', 'isAnonymousLegacy', 'claimQuantity', 'claimDate', 'seedId',
+          'seedPackagingNumber', 'seedProvider', 'seedName', 'cropName', 'seedCode', 'tempCode',
+          'cropFamilyCode', 'variety', 'regionCode', 'status', 'eventSession', 'eventTag',
+          'eventDate', 'eventId', 'confirmedBy', 'confirmedAt', 'notes', 'source', 'sourceSystem',
+          'sourceBackupDriveId', 'isHistorical', 'importedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.claimantName, 1, 100) &&
+        isValidInt(data.claimQuantity, 1, 1000) &&
+        isOptionalInt(data, 'itemNumber', 0, 1000000) &&
+        isOptionalString(data, 'transactionId', 0, 128) &&
+        isOptionalString(data, 'receiptCode', 0, 128) &&
+        isOptionalString(data, 'id', 0, 128) &&
+        isOptionalString(data, 'claimantUid', 0, 128) &&
+        isOptionalString(data, 'uid', 0, 128) &&
+        isOptionalString(data, 'participantId', 0, 128) &&
+        isOptionalBool(data, 'isAnonymousLegacy') &&
+        isOptionalTimestampOrDateStr(data, 'claimDate') &&
+        isOptionalString(data, 'seedId', 0, 128) &&
+        isOptionalString(data, 'seedPackagingNumber', 0, 64) &&
+        isOptionalString(data, 'seedProvider', 0, 100) &&
+        isOptionalString(data, 'seedName', 0, 200) &&
+        isOptionalString(data, 'cropName', 0, 200) &&
+        isOptionalString(data, 'seedCode', 0, 128) &&
+        isOptionalString(data, 'tempCode', 0, 128) &&
+        isOptionalString(data, 'cropFamilyCode', 0, 32) &&
+        isOptionalString(data, 'variety', 0, 200) &&
+        isOptionalString(data, 'regionCode', 0, 32) &&
+        isOptionalString(data, 'status', 0, 64) &&
+        isOptionalString(data, 'eventSession', 0, 64) &&
+        isOptionalString(data, 'eventTag', 0, 64) &&
+        isOptionalTimestampOrDateStr(data, 'eventDate') &&
+        isOptionalString(data, 'eventId', 0, 128) &&
+        isOptionalString(data, 'confirmedBy', 0, 128) &&
+        isOptionalTimestampOrDateStr(data, 'confirmedAt') &&
+        isOptionalString(data, 'notes', 0, 1000) &&
+        isOptionalString(data, 'source', 0, 64) &&
+        isOptionalString(data, 'sourceSystem', 0, 64) &&
+        isOptionalString(data, 'sourceBackupDriveId', 0, 128) &&
+        isOptionalBool(data, 'isHistorical') &&
+        isOptionalTimestampOrDateStr(data, 'importedAt') &&
+        isOptionalTimestampOrDateStr(data, 'createdAt') &&
+        isOptionalTimestampOrDateStr(data, 'updatedAt');
+    }
+
+    function isValidSeedExchangeMember2025(data) {
+      return hasRequiredFields(['name']) &&
+        hasOnlyAllowedFields([
+          'id', 'memberDocId', 'name', 'nameLower', 'uid', 'legacyUid', 'hasOfficialUid', 'role',
+          'providedCount', 'providedPackages', 'receivedCount', 'receivedPackages', 'firstActive', 'lastActive',
+          'provided_count', 'provided_packages', 'received_count', 'received_packages', 'first_active', 'last_active',
+          'eventTag', 'eventSession', 'isHistorical', 'source', 'sourceBackupDriveId', 'importedAt', 'updatedAt'
+        ]) &&
+        isValidString(data.name, 1, 100) &&
+        isOptionalString(data, 'id', 0, 128) &&
+        isOptionalString(data, 'memberDocId', 0, 128) &&
+        isOptionalString(data, 'nameLower', 0, 100) &&
+        isOptionalString(data, 'uid', 0, 128) &&
+        isOptionalString(data, 'legacyUid', 0, 128) &&
+        isOptionalBool(data, 'hasOfficialUid') &&
+        isOptionalString(data, 'role', 0, 100) &&
+        isOptionalInt(data, 'providedCount', 0, 100000) &&
+        isOptionalInt(data, 'providedPackages', 0, 100000) &&
+        isOptionalInt(data, 'receivedCount', 0, 100000) &&
+        isOptionalInt(data, 'receivedPackages', 0, 100000) &&
+        isOptionalTimestampOrDateStr(data, 'firstActive') &&
+        isOptionalTimestampOrDateStr(data, 'lastActive') &&
+        isOptionalInt(data, 'provided_count', 0, 100000) &&
+        isOptionalInt(data, 'provided_packages', 0, 100000) &&
+        isOptionalInt(data, 'received_count', 0, 100000) &&
+        isOptionalInt(data, 'received_packages', 0, 100000) &&
+        isOptionalTimestampOrDateStr(data, 'first_active') &&
+        isOptionalTimestampOrDateStr(data, 'last_active') &&
+        isOptionalString(data, 'eventTag', 0, 64) &&
+        isOptionalString(data, 'eventSession', 0, 64) &&
+        isOptionalBool(data, 'isHistorical') &&
+        isOptionalString(data, 'source', 0, 64) &&
+        isOptionalString(data, 'sourceBackupDriveId', 0, 128) &&
+        isOptionalTimestampOrDateStr(data, 'importedAt') &&
+        isOptionalTimestampOrDateStr(data, 'updatedAt');
+    }
+
+    function isValidSeedProviderRegistry(data) {
+      return hasRequiredFields(['name']) &&
+        hasOnlyAllowedFields([
+          'id', 'name', 'nameLower', 'phone', 'phoneDigits', 'email', 'farm',
+          'regionCode', 'regionName', 'district', 'experience', 'specialty', 'role',
+          'createDate', 'notes', 'containsPII', 'accessLevel', 'source', 'sourceBackupDriveId',
+          'importedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.name, 1, 100) &&
+        isOptionalString(data, 'id', 0, 128) &&
+        isOptionalString(data, 'nameLower', 0, 100) &&
+        isOptionalString(data, 'phone', 0, 50) &&
+        isOptionalString(data, 'phoneDigits', 0, 32) &&
+        isOptionalString(data, 'email', 0, 254) &&
+        isOptionalString(data, 'farm', 0, 200) &&
+        isOptionalString(data, 'regionCode', 0, 32) &&
+        isOptionalString(data, 'regionName', 0, 100) &&
+        isOptionalString(data, 'district', 0, 100) &&
+        isOptionalString(data, 'experience', 0, 200) &&
+        isOptionalString(data, 'specialty', 0, 500) &&
+        isOptionalString(data, 'role', 0, 100) &&
+        isOptionalTimestampOrDateStr(data, 'createDate') &&
+        isOptionalString(data, 'notes', 0, 2000) &&
+        isOptionalBool(data, 'containsPII') &&
+        isOptionalString(data, 'accessLevel', 0, 64) &&
+        isOptionalString(data, 'source', 0, 64) &&
+        isOptionalString(data, 'sourceBackupDriveId', 0, 128) &&
+        isOptionalTimestampOrDateStr(data, 'importedAt') &&
+        isOptionalTimestampOrDateStr(data, 'createdAt') &&
+        isOptionalTimestampOrDateStr(data, 'updatedAt');
     }
 
     function isValidSystemFeedback(data) {
@@ -918,14 +1394,65 @@ service cloud.firestore {
 
     match /seed_temp_vault/{docId} {
       allow read: if isFarmStaff() || (isSignedIn() && resource.data.uid == request.auth.uid);
-      allow create: if isSignedIn() &&
+      allow create: if (
+        isFarmStaff() && isValidSeedTempVault(request.resource.data)
+      ) || (
+        isSignedIn() &&
         request.resource.data.uid == request.auth.uid &&
         request.resource.data.status == 'pending_review' &&
-        isValidSeedTempVault(request.resource.data);
+        isValidSeedTempVault(request.resource.data)
+      );
       allow update: if isFarmStaff() &&
         isValidSeedTempVault(request.resource.data) &&
         request.resource.data.uid == resource.data.uid &&
-        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+        (!('createdAt' in resource.data) || (('createdAt' in request.resource.data) && request.resource.data.createdAt == resource.data.createdAt));
+      allow delete: if isFarmStaff();
+    }
+
+    match /seed_temp_catalog/{docId} {
+      allow read: if true;
+      allow create: if (
+        isFarmStaff() && isValidSeedTempCatalog(request.resource.data)
+      ) || (
+        isSignedIn() &&
+        request.resource.data.uid == request.auth.uid &&
+        request.resource.data.status == 'pending_review' &&
+        request.resource.data.remainingPackages == request.resource.data.packages &&
+        request.resource.data.claimedPackages == 0 &&
+        isValidSeedTempCatalog(request.resource.data)
+      );
+      allow update: if (
+        isFarmStaff() &&
+        isValidSeedTempCatalog(request.resource.data) &&
+        request.resource.data.uid == resource.data.uid &&
+        (!('createdAt' in resource.data) || (('createdAt' in request.resource.data) && request.resource.data.createdAt == resource.data.createdAt))
+      ) || (
+        isSignedIn() &&
+        isValidSeedTempCatalog(request.resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'remainingPackages', 'claimedPackages', 'status', 'updatedAt'
+        ]) &&
+        request.resource.data.remainingPackages >= 0 &&
+        request.resource.data.remainingPackages < resource.data.remainingPackages &&
+        request.resource.data.claimedPackages > resource.data.claimedPackages &&
+        request.resource.data.status in ['pending_review', 'verified', 'available', 'fully_exchanged']
+      );
+      allow delete: if isFarmStaff();
+    }
+
+    match /seed_swap_claims/{docId} {
+      allow read: if isFarmStaff() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if (
+        isFarmStaff() && isValidSeedSwapClaim(request.resource.data)
+      ) || (
+        isSignedIn() &&
+        request.resource.data.uid == request.auth.uid &&
+        isValidSeedSwapClaim(request.resource.data)
+      );
+      allow update: if isFarmStaff() &&
+        isValidSeedSwapClaim(request.resource.data) &&
+        request.resource.data.uid == resource.data.uid &&
+        (!('createdAt' in resource.data) || (('createdAt' in request.resource.data) && request.resource.data.createdAt == resource.data.createdAt));
       allow delete: if isFarmStaff();
     }
 
@@ -936,24 +1463,152 @@ service cloud.firestore {
     }
 
     match /exchange_participants/{docId} {
-      allow read: if isFarmStaff() || (isSignedIn() && docId == request.auth.uid);
-      allow create: if isSignedIn() &&
-        docId == request.auth.uid &&
-        request.resource.data.status == 'pending' &&
-        request.resource.data.quota == 0 &&
-        request.resource.data.selectedBags.size() == 0 &&
-        isValidExchangeParticipant(request.resource.data);
-      allow update: if (
-        isFarmStaff() &&
-        isValidExchangeParticipant(request.resource.data) &&
-        (!('timestamp' in resource.data) || request.resource.data.timestamp == resource.data.timestamp)
+      allow read: if isFarmStaff() ||
+        (isSignedIn() && (docId == request.auth.uid || (resource != null && resource.data.get('uid', '') == request.auth.uid)));
+      allow create: if (
+        isFarmStaff() && isValidExchangeParticipant(request.resource.data)
       ) || (
         isSignedIn() &&
         docId == request.auth.uid &&
-        resource.data.status == 'active' &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['selectedBags', 'updatedAt']) &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.quota == 0 &&
+        (!('usedQuota' in request.resource.data) || request.resource.data.usedQuota == 0) &&
+        (!('selectedBags' in request.resource.data) || request.resource.data.selectedBags.size() == 0) &&
+        (!('claimedItems' in request.resource.data) || request.resource.data.claimedItems.size() == 0) &&
+        (!('quotaLogs' in request.resource.data) || request.resource.data.quotaLogs.size() == 0) &&
+        (!('stampCardVerified' in request.resource.data) || request.resource.data.stampCardVerified == false) &&
+        (!('providerVerified' in request.resource.data) || request.resource.data.providerVerified == false) &&
+        !('verifiedBy' in request.resource.data) &&
+        !('checkedOutBy' in request.resource.data) &&
+        (!('uid' in request.resource.data) || request.resource.data.uid == request.auth.uid) &&
         isValidExchangeParticipant(request.resource.data)
       );
+      allow update: if (
+        isFarmStaff() &&
+        isValidExchangeParticipant(request.resource.data) &&
+        (!('timestamp' in resource.data) || (('timestamp' in request.resource.data) && request.resource.data.timestamp == resource.data.timestamp))
+      ) || (
+        isSignedIn() &&
+        (docId == request.auth.uid || resource.data.get('uid', '') == request.auth.uid) &&
+        resource.data.status == 'active' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'selectedBags', 'claimedItems', 'usedQuota', 'status', 'checkedOutAt', 'updatedAt', 'notes'
+        ]) &&
+        request.resource.data.quota == resource.data.quota &&
+        request.resource.data.status in ['active', 'completed'] &&
+        (!('usedQuota' in request.resource.data) || (
+          request.resource.data.usedQuota >= resource.data.get('usedQuota', 0) &&
+          request.resource.data.usedQuota <= resource.data.quota
+        )) &&
+        isValidExchangeParticipant(request.resource.data)
+      ) || (
+        isSignedIn() &&
+        (docId == request.auth.uid || resource.data.get('uid', '') == request.auth.uid) &&
+        resource.data.status == 'pending' &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.quota == 0 &&
+        request.resource.data.get('usedQuota', 0) == 0 &&
+        (!('selectedBags' in request.resource.data) || request.resource.data.selectedBags.size() == 0) &&
+        (!('claimedItems' in request.resource.data) || request.resource.data.claimedItems.size() == 0) &&
+        request.resource.data.get('stampCardVerified', false) == false &&
+        request.resource.data.get('providerVerified', false) == resource.data.get('providerVerified', false) &&
+        request.resource.data.get('verifiedBy', '') == resource.data.get('verifiedBy', '') &&
+        request.resource.data.get('checkedOutBy', '') == resource.data.get('checkedOutBy', '') &&
+        (!('uid' in request.resource.data) || request.resource.data.uid == request.auth.uid) &&
+        (!('timestamp' in resource.data) || (('timestamp' in request.resource.data) && request.resource.data.timestamp == resource.data.timestamp)) &&
+        (!('createdAt' in resource.data) || (('createdAt' in request.resource.data) && request.resource.data.createdAt == resource.data.createdAt)) &&
+        isValidExchangeParticipant(request.resource.data)
+      );
+      allow delete: if isFarmStaff();
+    }
+
+    // --- SeedExchange V2 Ecosystem (Historical 2025-12 + 2026 Live; Zero-PII Public/Signed-In, Staff-Only PII Roster) ---
+
+    match /SeedExchange/{docId} {
+      allow read: if docId != 'counters' || isSignedIn();
+      allow create, update: if isFarmStaff() && isValidSeedExchangeMeta(request.resource.data);
+      allow delete: if isFarmStaff();
+    }
+
+    match /SeedExchange/SeedExchange/Meta/{docId} {
+      allow read: if isSignedIn();
+      allow create, update: if isFarmStaff() && isValidSeedExchangeMeta(request.resource.data);
+      allow delete: if isFarmStaff();
+    }
+
+    match /SeedExchange/SeedExchange/Provide/{docId} {
+      allow read: if true;
+      allow create: if (
+        isFarmStaff() && isValidSeedExchangeProvide(request.resource.data)
+      ) || (
+        isSignedIn() &&
+        request.resource.data.get('uid', '') == request.auth.uid &&
+        (!('providerUid' in request.resource.data) || request.resource.data.providerUid == request.auth.uid) &&
+        (!('status' in request.resource.data) || request.resource.data.status in ['pending_review', 'Editing']) &&
+        (!('isHistorical' in request.resource.data) || request.resource.data.isHistorical == false) &&
+        isValidSeedExchangeProvide(request.resource.data)
+      );
+      allow update: if (
+        isFarmStaff() && isValidSeedExchangeProvide(request.resource.data)
+      ) || (
+        isSignedIn() &&
+        resource.data.get('uid', '') == request.auth.uid &&
+        request.resource.data.get('uid', '') == request.auth.uid &&
+        (!('providerUid' in request.resource.data) || request.resource.data.providerUid == request.auth.uid) &&
+        resource.data.get('status', 'pending_review') in ['pending_review', 'Editing'] &&
+        request.resource.data.get('status', 'pending_review') in ['pending_review', 'Editing'] &&
+        (!('isHistorical' in request.resource.data) || request.resource.data.isHistorical == resource.data.get('isHistorical', false)) &&
+        (!('createdAt' in resource.data) || (('createdAt' in request.resource.data) && request.resource.data.createdAt == resource.data.createdAt)) &&
+        isValidSeedExchangeProvide(request.resource.data)
+      ) || (
+        isSignedIn() &&
+        isValidSeedExchangeProvide(request.resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'remainingPackages', 'claimedPackages', 'claimedCount', 'status', 'updatedAt'
+        ]) &&
+        ('remainingPackages' in request.resource.data) &&
+        ('claimedPackages' in request.resource.data) &&
+        request.resource.data.remainingPackages >= 0 &&
+        request.resource.data.remainingPackages < resource.data.get('remainingPackages', resource.data.get('numberOfPackages', 0)) &&
+        request.resource.data.claimedPackages > resource.data.get('claimedPackages', 0) &&
+        (!('claimedCount' in request.resource.data) || request.resource.data.claimedCount >= resource.data.get('claimedCount', 0)) &&
+        (!('status' in request.resource.data) ||
+          request.resource.data.status == resource.data.get('status', '') ||
+          request.resource.data.status in ['pending_review', 'verified', 'available', 'Editing', 'fully_exchanged'])
+      );
+      allow delete: if isFarmStaff();
+    }
+
+    match /SeedExchange/SeedExchange/Receive/{docId} {
+      allow read: if isSignedIn();
+      allow create: if (
+        isFarmStaff() && isValidSeedExchangeReceive(request.resource.data)
+      ) || (
+        isSignedIn() &&
+        request.resource.data.get('claimantUid', '') == request.auth.uid &&
+        (!('uid' in request.resource.data) || request.resource.data.uid == request.auth.uid) &&
+        (!('isHistorical' in request.resource.data) || request.resource.data.isHistorical == false) &&
+        isValidSeedExchangeReceive(request.resource.data)
+      );
+      allow update: if isFarmStaff() &&
+        isValidSeedExchangeReceive(request.resource.data) &&
+        (!('createdAt' in resource.data) || (('createdAt' in request.resource.data) && request.resource.data.createdAt == resource.data.createdAt));
+      allow delete: if isFarmStaff();
+    }
+
+    match /seed_exchange_members_2025_12/{docId} {
+      allow read: if isSignedIn();
+      allow create, update: if isFarmStaff() && isValidSeedExchangeMember2025(request.resource.data);
+      allow delete: if isFarmStaff();
+    }
+
+    match /seed_providers_registry/{providerId} {
+      // Strictly FarmStaff-only: contains 2,283 real providers with phone/email PII
+      allow read: if isFarmStaff();
+      allow create: if isFarmStaff() && isValidSeedProviderRegistry(request.resource.data);
+      allow update: if isFarmStaff() &&
+        isValidSeedProviderRegistry(request.resource.data) &&
+        (!('createdAt' in resource.data) || (('createdAt' in request.resource.data) && request.resource.data.createdAt == resource.data.createdAt));
       allow delete: if isFarmStaff();
     }
 

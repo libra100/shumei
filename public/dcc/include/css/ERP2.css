@@ -1,0 +1,279 @@
+body {
+	padding-bottom: 70px;
+}
+
+.custom-vertical-nav span.sub-arrow {
+  display: none;
+}
+
+.artwork-title-above-form {
+  margin-bottom: 10px !important;
+}
+
+.artwork-title-above-table {
+  margin-bottom: 20px !important;
+}
+
+.btn-group,
+.btn-group-vertical {
+  border: 1px solid #818a91;
+  border-radius: 5px 5px 5px 5px;
+}
+/* ---------- TablePress ---------- */
+.tablepress.hover tbody tr:hover td {
+  background-color: #fff2cc;
+}
+
+.tablepress thead th {
+  font-weight: 500;
+  color: #fbfbf2;
+  background-color: #00664d !important;
+}
+
+.tablepress i {
+  color: #6ca454;
+}
+
+.p-tablebutton {
+  /* Button in Table */
+  color: #617f83;
+  background: #bfd7ea;
+  padding: 5px 8px;
+  border-radius: 50px;
+  font-size: 14px;
+  font-weight: bold;
+  border: 0;
+}
+
+.p-tablebutton:hover {
+  color: #bfd7ea;
+  background: #617f83;
+}
+
+.tablepress .selectHighlight {
+  background-color: #c6c6c6;
+}
+
+/* ---------- Title ---------- */
+.p_sectionTitle_holder {
+  height: 30px;
+  border-radius: 50px;
+  background: #54595f;
+  padding-left: 23px;
+  padding-right: 10px;
+}
+
+.p_sectionTitle_text,
+.p_sectionTitle_button,
+.p_sectionTitle_textButton {
+  color: white;
+  line-height: 30px;
+  font-weight: 400;
+}
+
+.p_sectionTitle_button {
+  height: 100%;
+  /* padding-top: 6px; */
+}
+
+.p_sectionTitle_item {
+  color: white;
+  background: #54595f;
+  border-radius: 50px;
+  width: 30px;
+  font-weight: 400;
+  float: right;
+  text-align: center;
+}
+
+.p_sectionTitle_textButton {
+  color: white;
+  background: #54595f;
+  border-radius: 10px;
+  width: fit-content;
+  font-weight: 400;
+  float: right;
+  text-align: center;
+}
+
+.p_sectionTitle_button:hover,
+.p_sectionTitle_textButton:hover {
+  color: #54595f;
+  background: white;
+  cursor: pointer;
+}
+
+/* ---------- Form Components ---------- */
+/* Form Build-in */
+form .elementor-field,
+form .elementor-field select {
+  border-radius: 10px;
+}
+
+/* ---------- ListTile ---------- */
+
+/* ---------- Toggle Switch ---------- */
+/* ---------- Button ---------- */
+.globalStyle-style1[data-widget_type="button.default"] .elementor-button {
+  background-color: #00664D;
+}
+
+/* ---------- Tabs ---------- */
+div[data-widget_type="tabs.default"] .elementor-tab-title,
+div[data-widget_type="tabs.default"] .elementor-tab-title:before,
+div[data-widget_type="tabs.default"] .elementor-tab-title:after,
+div[data-widget_type="tabs.default"] .elementor-tab-content,
+div[data-widget_type="tabs.default"] .elementor-tabs-content-wrapper {
+  border-width: 1px;
+}
+
+div[data-widget_type="tabs.default"] .elementor-tab-mobile-title,
+div[data-widget_type="tabs.default"] .elementor-tab-desktop-title,
+div[data-widget_type="tabs.default"] .elementor-tab-title:before,
+div[data-widget_type="tabs.default"] .elementor-tab-title:after,
+div[data-widget_type="tabs.default"] .elementor-tab-content,
+div[data-widget_type="tabs.default"] .elementor-tabs-content-wrapper {
+  border-radius: 7px 7px 0px 0px;
+}
+
+div[data-widget_type="tabs.default"] .elementor-tab-desktop-title.elementor-active {
+  background-color: #00664D;
+}
+
+div[data-widget_type="tabs.default"] .elementor-tabs-content-wrapper {
+  background-color: #00664D;
+}
+
+div[data-widget_type="tabs.default"] .elementor-tab-title,
+div[data-widget_type="tabs.default"] .elementor-tab-title a {
+  color: #000000;
+}
+
+div[data-widget_type="tabs.default"] .elementor-tab-title.elementor-active,
+div[data-widget_type="tabs.default"] .elementor-tab-title.elementor-active a {
+  color: #FFFFFF;
+}
+
+div[data-widget_type="tabs.default"]>.elementor-widget-container {
+  border-radius: 10px 10px 10px 10px;
+}
+
+/* ---------- Form ---------- */
+div[data-widget_type="form.default"] .elementor-field-group {
+  padding-right: calc(10px/2);
+  padding-left: calc(10px/2);
+  margin-bottom: 5px;
+}
+
+div[data-widget_type="form.default"] .elementor-form-fields-wrapper {
+  margin-left: calc(-10px/2);
+  margin-right: calc(-10px/2);
+  margin-bottom: -5px;
+}
+
+div[data-widget_type="form.default"] .elementor-field-group.recaptcha_v3-bottomleft,
+div[data-widget_type="form.default"] .elementor-field-group.recaptcha_v3-bottomright {
+  margin-bottom: 0;
+}
+
+body.rtl div[data-widget_type="form.default"] .elementor-labels-inline .elementor-field-group>label {
+  padding-left: 0px;
+}
+
+body:not(.rtl) div[data-widget_type="form.default"] .elementor-labels-inline .elementor-field-group>label {
+  padding-right: 0px;
+}
+
+body div[data-widget_type="form.default"] .elementor-labels-above .elementor-field-group>label {
+  padding-bottom: 0px;
+}
+
+div[data-widget_type="form.default"] .elementor-field-type-html {
+  padding-bottom: 0px;
+}
+
+div[data-widget_type="form.default"] .elementor-field-group .elementor-field {
+  height: 30px;
+}
+
+div[data-widget_type="form.default"] .elementor-field-group:not(.elementor-field-type-upload) .elementor-field:not(.elementor-select-wrapper) {
+  background-color: #ffffff;
+  border-radius: 5px 5px 5px 5px;
+}
+
+div[data-widget_type="form.default"] .elementor-field-group .elementor-select-wrapper select {
+  background-color: #ffffff;
+  border-radius: 5px 5px 5px 5px;
+}
+
+div[data-widget_type="form.default"] ::-webkit-input-placeholder {
+  text-align: left;
+}
+
+div[data-widget_type="form.default"] .elementor-field-subgroup>.elementor-field-option {
+  text-align: left;
+}
+
+/* ---------- Nav ---------- */
+.globalStyle-subMenu[data-widget_type="nav-menu.default"] .elementor-menu-toggle {
+  margin: 0 auto;
+}
+
+.globalStyle-subMenu[data-widget_type="nav-menu.default"] .elementor-nav-menu--main .elementor-item {
+  color: var(--e-global-color-15026e3);
+  fill: var(--e-global-color-15026e3);
+  padding-left: 15px;
+  padding-right: 15px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.globalStyle-subMenu[data-widget_type="nav-menu.default"] .elementor-nav-menu--main .elementor-item:hover,
+.globalStyle-subMenu[data-widget_type="nav-menu.default"] .elementor-nav-menu--main .elementor-item.elementor-item-active,
+.globalStyle-subMenu[data-widget_type="nav-menu.default"] .elementor-nav-menu--main .elementor-item.highlighted,
+.globalStyle-subMenu[data-widget_type="nav-menu.default"] .elementor-nav-menu--main .elementor-item:focus {
+  color: var(--e-global-color-b0c8a38);
+  fill: var(--e-global-color-b0c8a38);
+}
+
+.globalStyle-subMenu[data-widget_type="nav-menu.default"] .elementor-nav-menu--main .elementor-item.elementor-item-active {
+  color: var(--e-global-color-b0c8a38);
+}
+
+.globalStyle-subMenu[data-widget_type="nav-menu.default"] {
+  --e-nav-menu-divider-content: "";
+  --e-nav-menu-divider-style: solid;
+  --e-nav-menu-divider-width: 2px;
+  --e-nav-menu-horizontal-menu-item-margin: calc(0px / 2);
+}
+
+.globalStyle-subMenu[data-widget_type="nav-menu.default"] .e--pointer-framed .elementor-item:before {
+  border-width: 5px;
+}
+
+.globalStyle-subMenu[data-widget_type="nav-menu.default"] .e--pointer-framed.e--animation-draw .elementor-item:before {
+  border-width: 0 0 5px 5px;
+}
+
+.globalStyle-subMenu[data-widget_type="nav-menu.default"] .e--pointer-framed.e--animation-draw .elementor-item:after {
+  border-width: 5px 5px 0 0;
+}
+
+.globalStyle-subMenu[data-widget_type="nav-menu.default"] .e--pointer-framed.e--animation-corners .elementor-item:before {
+  border-width: 5px 0 0 5px;
+}
+
+.globalStyle-subMenu[data-widget_type="nav-menu.default"] .e--pointer-framed.e--animation-corners .elementor-item:after {
+  border-width: 0 5px 5px 0;
+}
+
+.globalStyle-subMenu[data-widget_type="nav-menu.default"] .e--pointer-underline .elementor-item:after,
+.globalStyle-subMenu[data-widget_type="nav-menu.default"] .e--pointer-overline .elementor-item:before,
+.globalStyle-subMenu[data-widget_type="nav-menu.default"] .e--pointer-double-line .elementor-item:before,
+.globalStyle-subMenu[data-widget_type="nav-menu.default"] .e--pointer-double-line .elementor-item:after {
+  height: 5px;
+}
+
+.globalStyle-subMenu[data-widget_type="nav-menu.default"] .elementor-nav-menu--main:not(.elementor-nav-menu--layout-horizontal) .elementor-nav-menu>li:not(:last-child) {
+  margin-bottom: 0px;
+}

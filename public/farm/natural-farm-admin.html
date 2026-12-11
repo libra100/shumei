@@ -34,21 +34,21 @@
 
   <!-- Admin Top Bar -->
   <header class="farm-top-nav">
-    <div class="container-fluid d-flex justify-content-between align-items-center px-3 px-lg-4">
-      <div class="d-flex align-items-center gap-3">
-        <a href="/farm/natural-farm-admin.html" class="farm-brand">
-          <div class="farm-brand-logo">
+    <div class="container-fluid d-flex flex-wrap justify-content-between align-items-center gap-2 px-3 px-lg-4">
+      <div class="d-flex align-items-center gap-3 flex-shrink-0">
+        <a href="/farm/natural-farm-admin.html" class="farm-brand" style="white-space: nowrap;">
+          <div class="farm-brand-logo flex-shrink-0">
             <img src="/logo.png" alt="Shumei Logo">
           </div>
           <div>
-            <div style="font-size: 1.05rem; font-weight: 700; color: #fff;">自然農法營運後台</div>
-            <div style="font-size: 0.72rem; color: var(--farm-cyan-neon); font-weight: 600;">Operations & Admin Portal</div>
+            <div style="font-size: 1.05rem; font-weight: 700; color: #fff; white-space: nowrap;">自然農法營運後台</div>
+            <div style="font-size: 0.72rem; color: var(--farm-cyan-neon); font-weight: 600; white-space: nowrap;">Operations & Admin Portal</div>
           </div>
         </a>
       </div>
 
       <!-- Role Selector & External Links -->
-      <div class="d-flex align-items-center gap-2">
+      <div class="d-flex flex-wrap align-items-center gap-2" style="white-space: nowrap;">
         <div class="d-flex align-items-center bg-dark bg-opacity-75 px-3 py-1 rounded-pill border border-secondary">
           <i class="fa-solid fa-user-shield text-warning me-2"></i>
           <select id="adminRoleSelect" class="bg-transparent border-0 text-light small fw-bold py-0" onchange="changeAdminRole(this.value)">
@@ -57,13 +57,13 @@
             <option value="farmer">農場/餐廳夥伴 (Farmer/Partner)</option>
           </select>
         </div>
-        <a href="/seed/swap.html" class="btn btn-sm btn-outline-warning rounded-pill px-3 py-1 interactive">
+        <a href="/seed/swap.html" class="btn btn-sm btn-outline-warning rounded-pill px-3 py-1 interactive text-nowrap">
           <i class="fa-solid fa-boxes-packing me-1"></i> 交換會暫時倉
         </a>
-        <a href="/farm/natural-farm.html" target="_blank" class="btn btn-sm btn-outline-success rounded-pill px-3 py-1 interactive">
+        <a href="/farm/natural-farm.html" target="_blank" class="btn btn-sm btn-outline-success rounded-pill px-3 py-1 interactive text-nowrap">
           <i class="fa-solid fa-arrow-up-right-from-square me-1"></i> 預覽前台
         </a>
-        <button id="btnFarmStaffLogout" type="button" onclick="logoutFarmStaff()" class="btn btn-sm btn-outline-danger rounded-pill px-3 py-1 interactive">
+        <button id="btnFarmStaffLogout" type="button" onclick="logoutFarmStaff()" class="btn btn-sm btn-outline-danger rounded-pill px-3 py-1 interactive text-nowrap">
           <i class="fa-solid fa-right-from-bracket me-1"></i> 登出後台
         </button>
       </div>

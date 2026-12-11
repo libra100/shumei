@@ -306,8 +306,214 @@ function normalizeSeminarNameField(
   return resolvedList.length > 0 ? resolvedList.join("、") : "無";
 }
 
+const EMPTY_SEMINAR_VALUES = new Set(["未提供", "未指定", "未註明", "無", "null", "undefined", "n/a"]);
+
+/**
+ * 清理座談會選填欄位：將「未提供」「無」「null」等佔位字樣統一正規化為空字串 ""。
+ * @param {string|null|undefined} value
+ * @returns {string}
+ */
+function cleanSeminarOptionalField(value) {
+  if (value === null || value === undefined) return "";
+  const trimmed = String(value).trim();
+  if (!trimmed || EMPTY_SEMINAR_VALUES.has(trimmed.toLowerCase())) {
+    return "";
+  }
+  return trimmed;
+}
+
+/**
+ * 組合座談會登記成功回覆訊息：若選填欄位（時間、地點、感受、目標、參加者）為空或「未提供」，則不顯示該項目。
+ * @param {object} params
+ * @param {string} params.memberName
+ * @param {string} params.date
+ * @param {string|null|undefined} [params.time]
+ * @param {string|null|undefined} [params.location]
+ * @param {string|null|undefined} [params.feelings]
+ * @param {string|null|undefined} [params.goals]
+ * @param {string|null|undefined} [params.attendees]
+ * @param {string} params.webUrl
+ * @returns {string}
+ */
+function buildSeminarRegistrationReply({
+  memberName,
+  date,
+  time,
+  location,
+  feelings,
+  goals,
+  attendees,
+  webUrl
+}) {
+  const cleanTime = cleanSeminarOptionalField(time);
+  const cleanLocation = cleanSeminarOptionalField(location);
+  const cleanFeelings = cleanSeminarOptionalField(feelings);
+  const cleanGoals = cleanSeminarOptionalField(goals);
+  const cleanAttendees = cleanSeminarOptionalField(attendees);
+
+  const lines = [
+    `成員：${memberName}`,
+    `日期：${date}${cleanTime ? " " + cleanTime : ""}`
+  ];
+  if (cleanLocation) lines.push(`地點：${cleanLocation}`);
+  if (cleanFeelings) lines.push(`感受：${cleanFeelings}`);
+  if (cleanGoals) lines.push(`目標：${cleanGoals}`);
+  if (cleanAttendees) lines.push(`參加者：${cleanAttendees}`);
+
+  return (
+    "收到您的登記資訊！\n\n" +
+    lines.join("\n") +
+    "\n\n已為您成功同步至網站紀錄！\n🔗 點此查看網站紀錄：\n" +
+    webUrl
+  );
+}
+
+/**
+ * 組合座談會登記成功之 LINE Flex Message 圖文卡：選填欄位為空或「未提供」時自動隱藏不顯示。
+ * @param {object} params
+ * @param {string} params.memberName
+ * @param {string} params.date
+ * @param {string|null|undefined} [params.time]
+ * @param {string|null|undefined} [params.location]
+ * @param {string|null|undefined} [params.feelings]
+ * @param {string|null|undefined} [params.goals]
+ * @param {string|null|undefined} [params.attendees]
+ * @param {string} params.webUrl
+ * @param {string|null|undefined} [params.usedModel]
+ * @returns {object} LINE Flex Message 物件
+ */
+function buildSeminarRegistrationFlexMessage({
+  memberName,
+  date,
+  time,
+  location,
+  feelings,
+  goals,
+  attendees,
+  webUrl,
+  usedModel
+}) {
+  const safeName = String(memberName || "").trim() || "未指定";
+  const safeDate = String(date || "").trim() || "未指定";
+  const cleanTime = cleanSeminarOptionalField(time);
+  const cleanLocation = cleanSeminarOptionalField(location);
+  const cleanFeelings = cleanSeminarOptionalField(feelings);
+  const cleanGoals = cleanSeminarOptionalField(goals);
+  const cleanAttendees = cleanSeminarOptionalField(attendees);
+  const cleanModel = String(usedModel || "").trim();
+
+  const makeInfoRow = (label, value) => ({
+    type: "box",
+    layout: "horizontal",
+    spacing: "sm",
+    contents: [
+      { type: "text", text: label, size: "sm", color: "#64748B", flex: 2 },
+      { type: "text", text: value, size: "sm", color: "#0F172A", weight: "bold", flex: 5, wrap: true }
+    ]
+  });
+
+  const bodyContents = [
+    makeInfoRow("日期", `${safeDate}${cleanTime ? " " + cleanTime : ""}`)
+  ];
+  if (cleanLocation) bodyContents.push(makeInfoRow("地點", cleanLocation));
+  if (cleanAttendees) bodyContents.push(makeInfoRow("參加者", cleanAttendees));
+
+  const detailBlocks = [];
+  if (cleanFeelings) detailBlocks.push({ label: "當下感受", value: cleanFeelings });
+  if (cleanGoals) detailBlocks.push({ label: "信仰目標", value: cleanGoals });
+
+  if (detailBlocks.length > 0) {
+    bodyContents.push({ type: "separator", margin: "md" });
+    detailBlocks.forEach((blk) => {
+      bodyContents.push({
+        type: "box",
+        layout: "vertical",
+        spacing: "xs",
+        margin: "md",
+        contents: [
+          { type: "text", text: blk.label, size: "xs", color: "#64748B", weight: "bold" },
+          { type: "text", text: blk.value, size: "sm", color: "#1E293B", wrap: true }
+        ]
+      });
+    });
+  }
+
+  if (cleanModel) {
+    bodyContents.push({
+      type: "text",
+      text: `⚡ 運算模型：${cleanModel}`,
+      size: "xxs",
+      color: "#94A3B8",
+      margin: "md",
+      wrap: true
+    });
+  }
+
+  return {
+    type: "flex",
+    altText: `🍑 座談會登記成功｜${safeName} (${safeDate})`.slice(0, 400),
+    contents: {
+      type: "bubble",
+      size: "mega",
+      header: {
+        type: "box",
+        layout: "vertical",
+        backgroundColor: "#0F766E",
+        paddingAll: "18px",
+        contents: [
+          {
+            type: "text",
+            text: "🍑 桃子座談會｜登記成功",
+            color: "#CCFBF1",
+            size: "xs",
+            weight: "bold"
+          },
+          {
+            type: "text",
+            text: `成員：${safeName}`,
+            color: "#FFFFFF",
+            size: "lg",
+            weight: "bold",
+            wrap: true,
+            margin: "xs"
+          }
+        ]
+      },
+      body: {
+        type: "box",
+        layout: "vertical",
+        spacing: "sm",
+        paddingAll: "18px",
+        contents: bodyContents
+      },
+      footer: {
+        type: "box",
+        layout: "vertical",
+        paddingAll: "14px",
+        paddingTop: "0px",
+        contents: [
+          {
+            type: "button",
+            style: "primary",
+            color: "#0F766E",
+            height: "sm",
+            action: {
+              type: "uri",
+              label: "🔗 查看網站紀錄",
+              uri: webUrl
+            }
+          }
+        ]
+      }
+    }
+  };
+}
+
 module.exports = {
   normalizeToDbMemberName,
   resolveLineSpeakerName,
-  normalizeSeminarNameField
+  normalizeSeminarNameField,
+  cleanSeminarOptionalField,
+  buildSeminarRegistrationReply,
+  buildSeminarRegistrationFlexMessage
 };

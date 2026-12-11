@@ -188,6 +188,24 @@ function normalizeAdmissionDate(rawDate) {
     return formatValidDate(year, month, day);
   }
 
+  // 4. 連寫純數字格式：8 碼西元 (20260315) 或 7 碼民國 (1150315)
+  const compactWestMatch = normalized.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (compactWestMatch) {
+    return formatValidDate(
+      parseInt(compactWestMatch[1], 10),
+      parseInt(compactWestMatch[2], 10),
+      parseInt(compactWestMatch[3], 10)
+    );
+  }
+  const compactRocMatch = normalized.match(/^(\d{3})(\d{2})(\d{2})$/);
+  if (compactRocMatch) {
+    return formatValidDate(
+      1911 + parseInt(compactRocMatch[1], 10),
+      parseInt(compactRocMatch[2], 10),
+      parseInt(compactRocMatch[3], 10)
+    );
+  }
+
   return null;
 }
 
@@ -446,6 +464,70 @@ function inferMemberLeader({
   return "";
 }
 
+const PENDING_ADMISSION_TTL_MS = 15 * 60 * 1000;
+
+function stripBotMention(rawText) {
+  return String(rawText || "").replace(/@shumei\s+helper/gi, "").trim();
+}
+
+function stripDateReplyPrefix(rawText) {
+  const withoutMention = toHalfWidthAlnum(stripBotMention(rawText)).trim();
+  return withoutMention
+    .replace(/^(?:入信日期|入信日|補入信日期|補日期|日期|確認日期|確認)\s*[:：]?\s*/, "")
+    .trim();
+}
+
+/**
+ * 解析幹部針對待補入信日期之暫存願書所回覆的日期文字。
+ * @param {string|null|undefined} rawText
+ * @param {Date|string|number} [now]
+ * @returns {string|null} YYYY-MM-DD 或 null
+ */
+function parsePendingAdmissionDateReply(rawText, now = new Date()) {
+  const cleaned = stripDateReplyPrefix(rawText);
+  if (!cleaned) return null;
+  if (/^(?:今天|今日)$/.test(cleaned)) {
+    return getTodayTaipeiDateStr(now);
+  }
+  return normalizeAdmissionDate(cleaned);
+}
+
+/**
+ * 判斷訊息格式是否像是使用者嘗試輸入日期（即使月份或日數無效）。
+ * @param {string|null|undefined} rawText
+ * @returns {boolean}
+ */
+function looksLikeDateAttempt(rawText) {
+  const cleaned = stripDateReplyPrefix(rawText);
+  if (!cleaned) return false;
+  return /^(?:(?:令和|平成|昭和)\s*(?:元|\d{1,2})\s*[年/\-.]\s*\d{1,2}\s*[月/\-.]\s*\d{1,2}\s*日?|民國\s*\d{1,3}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日?|\d{1,4}\s*(?:年|[\/.\-])\s*\d{1,2}\s*(?:月|[\/.\-])\s*\d{1,2}\s*日?|\d{7,8})$/.test(cleaned);
+}
+
+/**
+ * 判斷是否為取消待補日期暫存願書指令。
+ * @param {string|null|undefined} rawText
+ * @returns {boolean}
+ */
+function isCancelPendingAdmissionCmd(rawText) {
+  const cleaned = stripBotMention(rawText);
+  return /^(?:取消|取消建檔|取消願書|作廢|不用了|先不要)$/.test(cleaned);
+}
+
+/**
+ * 檢查待補入信日期暫存資料是否仍在 15 分鐘有效期限內。
+ * @param {object|null|undefined} pendingData
+ * @param {number} [nowMs]
+ * @returns {boolean}
+ */
+function isPendingAdmissionActive(pendingData, nowMs = Date.now()) {
+  return Boolean(
+    pendingData &&
+    pendingData.name &&
+    Number.isFinite(Number(pendingData.expiresAtMs)) &&
+    Number(pendingData.expiresAtMs) > nowMs
+  );
+}
+
 module.exports = {
   detectImageMimeType,
   normalizeAdmissionDate,
@@ -458,5 +540,10 @@ module.exports = {
   resolveAdmissionPart,
   alignNameToMemberBook,
   findDuplicateMember,
-  inferMemberLeader
+  inferMemberLeader,
+  PENDING_ADMISSION_TTL_MS,
+  parsePendingAdmissionDateReply,
+  looksLikeDateAttempt,
+  isCancelPendingAdmissionCmd,
+  isPendingAdmissionActive
 };

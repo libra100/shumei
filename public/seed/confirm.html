@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>秀明自然農法 - 種子交換會出口確認與領取核銷</title>
+
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#1B4332">
+  <link rel="icon" href="/logo.png" type="image/png">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.1/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/natural-farm.css">
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.6.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.6.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.6.0/firebase-firestore-compat.js"></script>
+
+  <style>
+    .glass-panel {
+      background: rgba(27, 67, 50, 0.28);
+      backdrop-filter: blur(15px);
+      -webkit-backdrop-filter: blur(15px);
+      border: 1px solid rgba(116, 198, 157, 0.28);
+      border-radius: 20px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    }
+    .quota-stat-box {
+      background: rgba(13, 30, 21, 0.7);
+      border: 1px solid rgba(116, 198, 157, 0.25);
+      border-radius: 14px;
+      padding: 12px;
+      text-align: center;
+      transition: transform 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275), border-color 0.2s ease;
+    }
+    .quota-stat-box:hover {
+      transform: scale(1.02);
+    }
+    .quota-stat-box.over-limit {
+      border-color: #ef4444 !important;
+      background: rgba(239, 68, 68, 0.18) !important;
+      box-shadow: 0 0 14px rgba(239, 68, 68, 0.45);
+    }
+    .quota-stat-num {
+      font-size: clamp(1.4rem, 3.6vw, 2.1rem);
+      font-weight: 800;
+      line-height: 1.15;
+    }
+    .scan-trigger-btn {
+      min-height: 54px;
+      border-radius: 16px;
+      font-weight: 800;
+      font-size: 1rem;
+      background: linear-gradient(135deg, #1B4332, #2d6a4f);
+      border: 2px solid #00F3FF;
+      color: #00F3FF;
+      box-shadow: 0 0 18px rgba(0, 243, 255, 0.28);
+      transition: transform 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.25s ease;
+    }
+    .scan-trigger-btn:hover {
+      transform: scale(1.02);
+      box-shadow: 0 8px 26px rgba(0, 243, 255, 0.4);
+      color: #ffffff;
+    }
+    .scan-trigger-btn:active {
+      transform: scale(0.98);
+      filter: brightness(1.1);
+      border-color: #00F3FF;
+      box-shadow: 0 0 10px rgba(0, 243, 255, 0.75);
+    }
+    .cart-row-card {
+      background: rgba(13, 30, 21, 0.78);
+      border: 1px solid rgba(116, 198, 157, 0.28);
+      border-radius: 14px;
+      padding: 12px 14px;
+      transition: transform 0.22s ease, border-color 0.2s ease;
+    }
+    .cart-row-card:hover {
+      border-color: rgba(0, 243, 255, 0.5);
+    }
+    .qty-stepper-btn {
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 10px;
+      font-weight: 800;
+    }
+    .catalog-quick-chip {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(116, 198, 157, 0.28);
+      border-radius: 12px;
+      padding: 8px 12px;
+      cursor: pointer;
+      color: #f1f8f4;
+      text-align: left;
+      transition: transform 0.22s cubic-bezier(0.175, 0.885, 0.32, 1.275), border-color 0.2s ease;
+    }
+    .catalog-quick-chip:hover {
+      transform: scale(1.02);
+      border-color: #00F3FF;
+      background: rgba(0, 243, 255, 0.1);
+    }
+    .catalog-quick-chip:active {
+      transform: scale(0.98);
+      filter: brightness(1.1);
+      border-color: #00F3FF;
+      box-shadow: 0 0 10px rgba(0, 243, 255, 0.6);
+    }
+    .over-quota-alert {
+      background: rgba(239, 68, 68, 0.18);
+      border: 2px solid #ef4444;
+      border-radius: 14px;
+      color: #fecaca;
+    }
+    @media (max-width: 768px) {
+      main { padding-bottom: 92px !important; }
+    }
+  </style>
+</head>
+<body class="natural-farm-body">
+
+  <div id="toastContainer" class="position-fixed top-0 start-50 translate-middle-x p-3" style="z-index: 99999; max-width: 92vw; width: 440px;"></div>
+
+  <!-- Unified Top Nav -->
+  <header id="exchangeTopNav" class="farm-top-nav sticky-top"></header>
+
+  <main class="container py-4">
+
+    <!-- Staff-Only Gate (Exit Confirm is strictly a staff desk) -->
+    <section id="confirmStaffGate" class="glass-panel p-5 text-center mx-auto" style="max-width: 520px;">
+      <i class="fa-solid fa-shield-halved fs-1 text-warning mb-3 d-block"></i>
+      <h1 class="h4 fw-bold text-white mb-2">出口「確認」核銷台（工作人員專屬）</h1>
+      <p class="small text-muted mb-4">此為出口工作人員掃碼核對額度與放行專區，需通過工作人員驗證後才可檢視領取名單與核銷放行。</p>
+      <div class="d-grid gap-2">
+        <button type="button" class="btn btn-primary-custom rounded-pill py-2.5 fw-bold interactive" onclick="openConfirmStaffLogin()">
+          <i class="fa-solid fa-key me-1"></i> 工作人員驗證登入
+        </button>
+        <a href="/seed/staff.html?tab=confirm" class="btn btn-outline-warning rounded-pill py-2 fw-bold interactive">
+          <i class="fa-solid fa-gauge-high me-1"></i> 前往整合式前台管理總控台
+        </a>
+        <a href="/seed/checkin.html" class="btn btn-sm btn-link text-muted mt-1">← 返回個人報到頁</a>
+      </div>
+    </section>
+
+    <div id="confirmStaffWorkspace" class="d-none">
+    <!-- Shortcut to Unified Staff Command Center -->
+    <div class="p-2.5 px-3 rounded-4 mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2" style="background: rgba(255,161,0,0.12); border: 1px solid rgba(255,161,0,0.4);">
+      <span class="small text-warning fw-bold"><i class="fa-solid fa-shield-check me-1"></i>已登入工作人員出口核對模式</span>
+      <a href="/seed/staff.html?tab=confirm" class="btn btn-sm btn-warning text-dark rounded-pill px-3 fw-bold interactive">
+        <i class="fa-solid fa-gauge-high me-1"></i>切換至整合式前台總控台
+      </a>
+    </div>
+
+    <!-- Step 1: Active Participant & Quota Meter -->
+    <section class="glass-panel p-4 mb-4">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <div>
+          <span class="farm-badge-pill cyan mb-1"><i class="fa-solid fa-door-open me-1"></i> 離場核對 ． 一換一額度扣帳 ． 領取登記</span>
+          <h1 class="h4 fw-bold text-white mb-1">出口「確認」與種子領取核銷</h1>
+          <div class="small text-warning fw-semibold">
+            <i class="fa-solid fa-scale-balanced me-1"></i>本場規則：種子一換一（帶幾包換幾包）｜ 集點卡最高 5 點（5 包）
+          </div>
+        </div>
+        <div class="d-flex gap-2 align-items-center flex-wrap">
+          <select id="participantSelect" class="form-select form-select-sm bg-dark text-white border-info" style="min-width: 220px;" onchange="handleParticipantSelectChange(this.value)">
+            <option value="">-- 請選擇領取人 --</option>
+          </select>
+          <button type="button" class="btn btn-sm btn-outline-info rounded-pill px-3 interactive" onclick="openPassScannerModal()">
+            <i class="fa-solid fa-id-card-clip me-1"></i> 掃入場券
+          </button>
+        </div>
+      </div>
+
+      <!-- No Participant Selected Warning -->
+      <div id="noParticipantNotice" class="p-4 rounded-3 text-center d-none" style="background: rgba(255,161,0,0.1); border: 1px dashed rgba(255,161,0,0.5);">
+        <i class="fa-solid fa-user-clock fs-2 text-warning mb-2 d-block"></i>
+        <div class="fw-bold text-white mb-1">尚未鎖定領取人</div>
+        <p class="small text-muted mb-3">請從右上方下拉選單選擇已報到人員，或先前往「報到」頁完成報到與額度核發。</p>
+        <a href="/seed/checkin.html" class="btn btn-sm btn-primary-custom rounded-pill px-4 interactive">
+          <i class="fa-solid fa-clipboard-user me-1"></i> 前往報到頁
+        </a>
+      </div>
+
+      <!-- Selected Participant Quota Dashboard -->
+      <div id="participantQuotaPanel" class="d-none">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+          <div>
+            <strong class="text-white fs-5" id="confirmUserName">—</strong>
+            <span id="confirmUserStatusBadge" class="badge bg-info text-dark ms-2">可入場挑選</span>
+            <div class="small text-muted" id="confirmUserMeta">—</div>
+          </div>
+          <a href="/seed/checkin.html" class="btn btn-sm btn-outline-warning rounded-pill px-3 interactive">
+            <i class="fa-solid fa-sliders me-1"></i> 前往報到調整額度
+          </a>
+        </div>
+
+        <div class="row g-2 mb-3">
+          <div class="col-6 col-md-3">
+            <div class="quota-stat-box">
+              <div class="small text-muted">核定總額度</div>
+              <div class="quota-stat-num text-white" id="meterTotalQuota">0</div>
+              <div class="small text-muted">包</div>
+            </div>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="quota-stat-box">
+              <div class="small text-muted">先前已領取</div>
+              <div class="quota-stat-num text-warning" id="meterUsedQuota">0</div>
+              <div class="small text-muted">包</div>
+            </div>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="quota-stat-box" id="meterPendingBox">
+              <div class="small text-muted">本次待確認</div>
+              <div class="quota-stat-num text-info" id="meterPendingCount">0</div>
+              <div class="small text-muted">包</div>
+            </div>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="quota-stat-box" id="meterRemainingBox">
+              <div class="small text-muted">確認後剩餘</div>
+              <div class="quota-stat-num text-success" id="meterAfterRemaining">0</div>
+              <div class="small text-muted">包</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="quota-progress-container">
+          <div id="confirmQuotaBar" class="quota-progress-fill" style="width: 0%;"></div>
+        </div>
+
+        <!-- Zero / Pending Quota Warning -->
+        <div id="pendingQuotaWarning" class="p-3 rounded-3 mt-3 d-none" style="background: rgba(255,161,0,0.14); border: 1px solid #FFA100;">
+          <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <div class="small text-warning fw-bold">
+              <i class="fa-solid fa-triangle-exclamation me-1"></i>
+              <span id="pendingQuotaWarningText">此使用者尚未核發額度，無法登記領取種子。</span>
+            </div>
+            <a href="/seed/checkin.html?tab=staff" class="btn btn-sm btn-warning text-dark rounded-pill fw-bold">前往前台核發額度</a>
+          </div>
+        </div>
+
+        <!-- Over Quota Blocker Banner -->
+        <div id="overQuotaAlert" class="over-quota-alert p-3 mt-3 d-none">
+          <div class="fw-bold small">
+            <i class="fa-solid fa-hand me-1"></i>
+            <span id="overQuotaAlertText">超額攔截：待確認包數已超過個人剩餘額度！請減少包數後再放行核銷。</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 2 & Step 3: Scanner / Code Entry + Multi-Bag Confirmation Cart -->
+    <div class="row g-4">
+      <!-- Left: Scan / Quick Input / Catalog Picker -->
+      <div class="col-lg-6">
+        <div class="glass-panel p-4 h-100">
+          <h2 class="h5 fw-bold text-white mb-3">
+            <i class="fa-solid fa-barcode text-info me-2"></i>步驟二：掃描種子 QR / 條碼或輸入編碼
+          </h2>
+
+          <!-- Camera Scanner Toggle -->
+          <div class="d-grid mb-3">
+            <button type="button" id="btnToggleSeedScanner" class="scan-trigger-btn interactive" onclick="toggleSeedCameraScanner()">
+              <i class="fa-solid fa-camera me-2"></i>開啟手機相機連續掃描種子 QR / 條碼
+            </button>
+          </div>
+
+          <div id="seedScannerWrapper" class="d-none mb-3">
+            <div class="scanner-viewport mb-2">
+              <div class="scanner-laser"></div>
+              <div id="confirmSeedQrReader" style="width: 100%;"></div>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-danger w-100 rounded-pill" onclick="stopSeedCameraScanner()">
+              <i class="fa-solid fa-stop me-1"></i> 關閉相機掃描
+            </button>
+          </div>
+
+          <!-- Manual Code Entry (Autofocus & Enter to add) -->
+          <form id="manualCodeForm" onsubmit="handleManualCodeAdd(event)" class="mb-3">
+            <label for="seedCodeInput" class="form-label small text-light">快速輸入種子編碼、暫存碼或作物名稱 (按 Enter 立即加入)：</label>
+            <div class="input-group input-group-lg">
+              <input type="text" id="seedCodeInput" class="form-control bg-dark text-white border-info font-mono" placeholder="例：CU-ZC-S-TW03-2605-001 或 綠皮櫛瓜" autocomplete="off">
+              <button type="submit" id="btnAddSeedCode" class="btn btn-primary-custom px-4 fw-bold interactive">
+                <i class="fa-solid fa-plus me-1"></i>加入
+              </button>
+            </div>
+            <div class="form-text text-muted small">
+              支援官方 14~18 碼編碼、<code>SHUMEI-TMP:...</code> QR 字串與暫存流水號，可連續加入多包一次確認。
+            </div>
+          </form>
+
+          <!-- Quick Pick From Current Event Catalog -->
+          <div class="pt-3 border-top border-secondary border-opacity-25">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <span class="small fw-bold text-warning"><i class="fa-solid fa-seedling me-1"></i>本次現場可領取種子快速點選</span>
+              <input type="text" id="quickCatalogFilter" class="form-control form-control-sm bg-dark text-white border-secondary" style="width: 165px;" placeholder="篩選品種..." oninput="renderQuickCatalogChips()">
+            </div>
+            <div id="quickCatalogList" class="row g-2" style="max-height: 300px; overflow-y: auto;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Multi-Bag Confirmation Cart & Final Checkout -->
+      <div class="col-lg-6">
+        <div class="glass-panel p-4 h-100 d-flex flex-column justify-content-between">
+          <div>
+            <div class="d-flex justify-content-between align-items-center mb-3">
+              <h2 class="h5 fw-bold text-white mb-0">
+                <i class="fa-solid fa-basket-shopping text-warning me-2"></i>步驟三：待確認領取清單
+                <span class="badge bg-info text-dark ms-1" id="cartTotalBagsBadge">0 包</span>
+              </h2>
+              <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-2 py-0" onclick="clearPendingCart()">清空清單</button>
+            </div>
+
+            <div id="pendingCartList" class="d-grid gap-2 mb-3"></div>
+          </div>
+
+          <div class="pt-3 border-top border-secondary border-opacity-25">
+            <div class="mb-2">
+              <label for="confirmNotesInput" class="form-label small text-light">出口核銷備註 (選填)</label>
+              <input type="text" id="confirmNotesInput" class="form-control bg-dark text-white border-secondary" placeholder="例：實物包數核對一致、預計秋作試種">
+            </div>
+            <div class="form-check mb-3">
+              <input class="form-check-input" type="checkbox" id="chkFinalizeExit" checked>
+              <label class="form-check-label small text-light" for="chkFinalizeExit">
+                核銷並標記為<strong>本次放行離場</strong>（取消勾選則保留剩餘額度可繼續返回挑選）
+              </label>
+            </div>
+
+            <button type="button" id="btnFinalizeCheckout" class="btn btn-primary-custom w-100 py-3 fs-6 fw-bold interactive" style="min-height: 54px;" onclick="submitFinalConfirmCheckout()">
+              <i class="fa-solid fa-check-double me-2"></i>確認登記至領取清單並放行核銷 (0 包)
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Recent Confirmed Exit Log -->
+    <section class="glass-panel p-4 mt-4">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h3 class="h5 fw-bold text-white mb-0">
+          <i class="fa-solid fa-clock-rotate-left text-info me-2"></i>本次交流會出口核銷紀錄
+        </h3>
+        <span class="badge bg-info bg-opacity-25 text-info" id="recentConfirmCountBadge">0 筆</span>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-dark table-sm table-hover align-middle mb-0">
+          <thead class="small text-muted">
+            <tr>
+              <th>核銷編號</th>
+              <th>領取人</th>
+              <th>作物名稱 / 編碼</th>
+              <th>領取包數</th>
+              <th>核銷時間</th>
+            </tr>
+          </thead>
+          <tbody id="recentConfirmTbody"></tbody>
+        </table>
+      </div>
+    </section>
+    </div>
+
+  </main>
+
+  <!-- Checkout Receipt Success Modal -->
+  <div class="modal fade" id="checkoutSuccessModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content farm-modal-dialog">
+        <div class="farm-modal-header d-flex justify-content-between align-items-center">
+          <h5 class="modal-title fw-bold text-white"><i class="fa-solid fa-circle-check text-success me-2"></i>領取確認完成！已放行核銷</h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="farm-modal-body text-center">
+          <div class="badge bg-info text-dark font-mono fs-6 px-3 py-1 mb-2" id="receiptCodeDisplay">EXIT-2605-0001</div>
+          <p class="small text-light mb-3" id="receiptSummaryText"></p>
+          <div class="p-3 bg-white rounded-3 d-inline-block shadow mb-3">
+            <div id="receiptQrBox"></div>
+          </div>
+          <div id="receiptItemsBreakdown" class="text-start p-3 rounded-3 mb-3 small" style="background: rgba(13,30,21,0.75); border: 1px solid rgba(116,198,157,0.25);"></div>
+          <div class="d-grid gap-2">
+            <a href="/seed/my-seeds.html" class="btn btn-primary-custom rounded-pill py-2 fw-bold interactive">
+              <i class="fa-solid fa-list-check me-1"></i> 查看「我的提供與領取清單」
+            </a>
+            <button type="button" class="btn btn-outline-light rounded-pill py-2" data-bs-dismiss="modal">
+              繼續確認下一筆
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Participant Pass QR Scanner Modal -->
+  <div class="modal fade" id="passScannerModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content farm-modal-dialog">
+        <div class="farm-modal-header d-flex justify-content-between align-items-center">
+          <h5 class="modal-title fw-bold text-white"><i class="fa-solid fa-id-card-clip text-info me-2"></i>掃描領取人入場通行證</h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="farm-modal-body text-center">
+          <div id="confirmPassQrReader" style="width:100%; border-radius:12px; overflow:hidden;" class="mb-3"></div>
+          <div class="input-group input-group-sm">
+            <input type="text" id="manualPassSearchInput" class="form-control bg-dark text-white border-secondary" placeholder="或輸入領取人姓名／報到編號">
+            <button type="button" class="btn btn-primary-custom" onclick="lookupPassManually()">載入</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.1/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="/js/seed-taxonomy.js"></script>
+  <script src="/js/seed-exchange-core.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      const Core = window.ShumeiSeedCore;
+
+      let participants = [];
+      let catalogItems = [];
+      let activeParticipant = null;
+      let pendingCart = [];
+      let seedCameraScanner = null;
+      let passCameraScanner = null;
+
+      document.addEventListener('DOMContentLoaded', async function () {
+        Core.renderExchangeNav('exchangeTopNav', 'confirm', {
+          title: '秀明種子交換會 ． 出口核銷',
+          subtitle: 'Staff Exit Scan & Quota Confirmation',
+          onStaffStateChange: async function (isStaff) {
+            await applyConfirmStaffGate(isStaff);
+          }
+        });
+
+        await applyConfirmStaffGate(await Core.isStaffAuthenticated());
+
+        const passModalEl = document.getElementById('passScannerModal');
+        if (passModalEl) {
+          passModalEl.addEventListener('hidden.bs.modal', function () {
+            if (passCameraScanner) {
+              Core.stopQrScanner(passCameraScanner);
+              passCameraScanner = null;
+            }
+          });
+        }
+      });
+
+      window.openConfirmStaffLogin = function () {
+        Core.openStaffAuthModal({
+          onSuccess: async function () {
+            await Core.refreshNavStaffBadge();
+            await applyConfirmStaffGate(true);
+          }
+        });
+      };
+
+      async function applyConfirmStaffGate(isStaff) {
+        const gate = document.getElementById('confirmStaffGate');
+        const ws = document.getElementById('confirmStaffWorkspace');
+        if (gate) gate.classList.toggle('d-none', isStaff);
+        if (ws) ws.classList.toggle('d-none', !isStaff);
+        if (isStaff) {
+          await loadConfirmPageData();
+          const codeInput = document.getElementById('seedCodeInput');
+          if (codeInput) codeInput.focus();
+        }
+      }
+
+      async function loadConfirmPageData() {
+        participants = await Core.listParticipants();
+        catalogItems = await Core.fetchSeedCatalog();
+
+        populateParticipantDropdown();
+
+        const params = new URLSearchParams(window.location.search);
+        const paramId = params.get('participant');
+        const activeUser = Core.getActiveUser();
+
+        if (paramId) {
+          activeParticipant = participants.find(function (p) { return p.id === paramId; }) || await Core.getParticipantById(paramId);
+        } else if (activeParticipant) {
+          activeParticipant = participants.find(function (p) { return p.id === activeParticipant.id; }) || activeParticipant;
+        } else if (activeUser && activeUser.participantId) {
+          activeParticipant = participants.find(function (p) { return p.id === activeUser.participantId || p.name === activeUser.name; }) || null;
+        } else if (participants.length > 0) {
+          const firstActive = participants.find(function (p) { return Core.getParticipantQuotaStats(p).canEnterSelection; });
+          activeParticipant = firstActive || participants[0];
+        }
+
+        if (activeParticipant) {
+          document.getElementById('participantSelect').value = activeParticipant.id;
+        }
+
+        renderParticipantQuotaDashboard();
+        renderQuickCatalogChips();
+        renderPendingCart();
+        renderRecentConfirms();
+      }
+
+      function populateParticipantDropdown() {
+        const select = document.getElementById('participantSelect');
+        if (!select) return;
+        const prev = select.value;
+        select.innerHTML = '<option value="">-- 請選擇領取人 --</option>';
+        participants.forEach(function (p) {
+          const st = Core.getParticipantQuotaStats(p);
+          const opt = document.createElement('option');
+          opt.value = p.id;
+          opt.textContent = p.name + '（剩 ' + st.remainingQuota + '/' + st.totalQuota + ' 包｜' + st.statusLabel + '）';
+          select.appendChild(opt);
+        });
+        if (prev) select.value = prev;
+      }
+
+      window.handleParticipantSelectChange = function (partId) {
+        activeParticipant = participants.find(function (p) { return p.id === partId; }) || null;
+        if (activeParticipant) {
+          Core.setActiveUser({
+            uid: activeParticipant.uid,
+            participantId: activeParticipant.id,
+            name: activeParticipant.name,
+            phone: activeParticipant.phone,
+            farm: activeParticipant.farm,
+            regionCode: activeParticipant.regionCode,
+            regionName: activeParticipant.regionName,
+            entryType: activeParticipant.entryType
+          });
+        }
+        renderParticipantQuotaDashboard();
+        renderPendingCart();
+      };
+
+      function getCartTotalQty() {
+        return pendingCart.reduce(function (sum, it) { return sum + (parseInt(it.quantity, 10) || 1); }, 0);
+      }
+
+      function renderParticipantQuotaDashboard() {
+        const emptyNotice = document.getElementById('noParticipantNotice');
+        const panel = document.getElementById('participantQuotaPanel');
+        const btnCheckout = document.getElementById('btnFinalizeCheckout');
+        const overAlert = document.getElementById('overQuotaAlert');
+        const pendingWarn = document.getElementById('pendingQuotaWarning');
+
+        if (!activeParticipant) {
+          emptyNotice.classList.remove('d-none');
+          panel.classList.add('d-none');
+          btnCheckout.disabled = true;
+          Core.updateNavQuotaPill(null);
+          return;
+        }
+
+        emptyNotice.classList.add('d-none');
+        panel.classList.remove('d-none');
+        Core.updateNavQuotaPill(activeParticipant);
+
+        const st = Core.getParticipantQuotaStats(activeParticipant);
+        const cartQty = getCartTotalQty();
+        const afterRemaining = st.remainingQuota - cartQty;
+        const isOverQuota = cartQty > st.remainingQuota;
+
+        document.getElementById('confirmUserName').textContent = activeParticipant.name;
+        const statusBadge = document.getElementById('confirmUserStatusBadge');
+        statusBadge.className = 'badge ms-2 ' + (st.canEnterSelection ? 'bg-info text-dark' : (activeParticipant.status === 'completed' ? 'bg-success' : 'bg-warning text-dark'));
+        statusBadge.textContent = st.statusLabel;
+
+        document.getElementById('confirmUserMeta').textContent =
+          (activeParticipant.farm ? activeParticipant.farm + ' ｜ ' : '') +
+          Core.getRegionText(activeParticipant.regionCode, false) +
+          (activeParticipant.stampCardCode ? ' ｜ 集點卡 ' + activeParticipant.stampCardCode : '');
+
+        document.getElementById('meterTotalQuota').textContent = st.totalQuota;
+        document.getElementById('meterUsedQuota').textContent = st.usedQuota;
+        document.getElementById('meterPendingCount').textContent = cartQty;
+        document.getElementById('meterAfterRemaining').textContent = afterRemaining;
+
+        document.getElementById('meterPendingBox').classList.toggle('over-limit', isOverQuota);
+        document.getElementById('meterRemainingBox').classList.toggle('over-limit', isOverQuota);
+        document.getElementById('meterAfterRemaining').className = 'quota-stat-num ' + (isOverQuota ? 'text-danger' : 'text-success');
+
+        const usedTotal = st.usedQuota + cartQty;
+        const pct = st.totalQuota > 0 ? Math.min(100, Math.round((usedTotal / st.totalQuota) * 100)) : 0;
+        const bar = document.getElementById('confirmQuotaBar');
+        bar.style.width = pct + '%';
+        bar.classList.toggle('full', isOverQuota || (st.totalQuota > 0 && afterRemaining <= 0));
+
+        // Status warnings
+        if (activeParticipant.status !== 'active' || st.totalQuota <= 0) {
+          pendingWarn.classList.remove('d-none');
+          document.getElementById('pendingQuotaWarningText').textContent =
+            activeParticipant.status === 'completed'
+              ? '此使用者已完成離場核銷。若要再領取請至前台調整額度與狀態。'
+              : '此使用者尚未核發額度（目前 0 包），無法放行領取！請先至報到頁由前台核對集點卡或提供者資料後給予額度。';
+        } else {
+          pendingWarn.classList.add('d-none');
+        }
+
+        if (isOverQuota) {
+          overAlert.classList.remove('d-none');
+          document.getElementById('overQuotaAlertText').textContent =
+            '超額防呆攔截：待確認總包數 (' + cartQty + ' 包) 超過個人剩餘額度 (' + st.remainingQuota + ' 包)！請減少 ' + (cartQty - st.remainingQuota) + ' 包後再確認放行。';
+        } else {
+          overAlert.classList.add('d-none');
+        }
+
+        btnCheckout.disabled = (cartQty === 0 || isOverQuota || activeParticipant.status !== 'active');
+        btnCheckout.innerHTML = '<i class="fa-solid fa-check-double me-2"></i>確認登記至領取清單並放行核銷 (共 ' + cartQty + ' 包)';
+      }
+
+      // ================================================================
+      // Camera Scanner & Manual Add
+      // ================================================================
+
+      window.toggleSeedCameraScanner = async function () {
+        const wrap = document.getElementById('seedScannerWrapper');
+        if (!wrap.classList.contains('d-none')) {
+          await window.stopSeedCameraScanner();
+          return;
+        }
+        wrap.classList.remove('d-none');
+        seedCameraScanner = await Core.startQrScanner('confirmSeedQrReader', {
+          continuous: true,
+          onDecode: async function (decodedText) {
+            await addSeedByRawCode(decodedText);
+          },
+          onError: function (msg) {
+            Core.showToast(msg, 'warning');
+            wrap.classList.add('d-none');
+          }
+        });
+      };
+
+      window.stopSeedCameraScanner = async function () {
+        if (seedCameraScanner) {
+          await Core.stopQrScanner(seedCameraScanner);
+          seedCameraScanner = null;
+        }
+        document.getElementById('seedScannerWrapper').classList.add('d-none');
+      };
+
+      window.handleManualCodeAdd = async function (e) {
+        e.preventDefault();
+        const input = document.getElementById('seedCodeInput');
+        const raw = input.value.trim();
+        if (!raw) return;
+        const ok = await addSeedByRawCode(raw);
+        if (ok) {
+          input.value = '';
+          input.focus();
+        }
+      };
+
+      async function addSeedByRawCode(rawCode) {
+        const lookup = await Core.lookupSeedByCode(rawCode);
+        if (!lookup || !lookup.found || !lookup.item) {
+          Core.showToast('查無編碼「' + rawCode + '」之種子紀錄，請確認編碼格式或從下方清單點選。', 'warning');
+          return false;
+        }
+        // 拍照掃描命中 2025-12 過去歷史備份（尚未在本次暫時倉）：立即彈窗提醒使用者確認匯入！
+        if (lookup.source === 'historical_backup') {
+          const choice = await Core.promptDuplicateOrBackupConfirmModal({
+            currentMatches: [],
+            historicalMatches: [Object.assign({}, lookup.item, { matchReason: '拍照掃描命中歷史備份' })],
+            allowUseExisting: false,
+            allowCreateNew: false
+          });
+          if (choice.action !== 'import_backup' || !choice.item) {
+            Core.showToast('已取消匯入歷史備份種子', 'info');
+            return false;
+          }
+          const impRes = await Core.importConfirmedBackupItems([
+            Object.assign({}, choice.item, { importPackages: choice.packages })
+          ]);
+          if (!impRes.ok || !impRes.records || !impRes.records[0]) {
+            Core.showToast(impRes.error || '匯入歷史備份失敗', 'danger');
+            return false;
+          }
+          catalogItems = await Core.fetchSeedCatalog();
+          renderQuickCatalogChips();
+          Core.showToast('✅ 已從 2025-12 歷史備份確認匯入「' + impRes.records[0].seedName + '」並加入待確認領取清單！', 'success');
+          return addItemToCart(impRes.records[0]);
+        }
+        return addItemToCart(lookup.item);
+      }
+
+      window.addCatalogSeedById = function (seedId) {
+        const item = catalogItems.find(function (c) { return c.id === seedId || c.seedCode === seedId; });
+        if (!item) return;
+        addItemToCart(item);
+      };
+
+      function addItemToCart(seedItem) {
+        if (!activeParticipant) {
+          Core.showToast('請先於上方選擇領取人', 'warning');
+          return false;
+        }
+        const st = Core.getParticipantQuotaStats(activeParticipant);
+        const currentTotal = getCartTotalQty();
+        const itemKey = seedItem.seedCode || seedItem.tempCode || seedItem.id;
+        const existingIdx = pendingCart.findIndex(function (c) { return c.key === itemKey; });
+
+        const maxStock = typeof seedItem.remainingPackages === 'number' ? seedItem.remainingPackages : 99;
+        const nextItemQty = existingIdx >= 0 ? pendingCart[existingIdx].quantity + 1 : 1;
+
+        if (maxStock <= 0) {
+          Core.showToast('「' + (seedItem.seedName || itemKey) + '」現場已無剩餘庫存！', 'warning');
+          return false;
+        }
+        if (nextItemQty > maxStock) {
+          Core.showToast('「' + (seedItem.seedName || itemKey) + '」目前僅剩 ' + maxStock + ' 包！', 'warning');
+          return false;
+        }
+
+        if (existingIdx >= 0) {
+          pendingCart[existingIdx].quantity = nextItemQty;
+        } else {
+          pendingCart.push({
+            key: itemKey,
+            id: seedItem.id || itemKey,
+            seedCode: seedItem.seedCode || seedItem.tempCode || itemKey,
+            tempCode: seedItem.tempCode || seedItem.seedCode || itemKey,
+            seedName: seedItem.seedName || seedItem.cropName || itemKey,
+            cropFamilyCode: seedItem.cropFamilyCode || seedItem.family || '',
+            variety: seedItem.variety || '',
+            regionCode: seedItem.regionCode || seedItem.region || '',
+            provider: seedItem.providerAlias || seedItem.providerName || seedItem.provider || '現場分享農友',
+            maxStock: maxStock,
+            quantity: 1
+          });
+        }
+
+        renderPendingCart();
+        renderParticipantQuotaDashboard();
+
+        if (currentTotal + 1 > st.remainingQuota) {
+          Core.showToast('⚠️ 已加入「' + (seedItem.seedName || itemKey) + '」，但總包數已超過剩餘額度 (' + st.remainingQuota + ' 包)，放行前需減少包數！', 'danger', 5000);
+        } else {
+          Core.showToast('✅ 已加入待確認清單：' + (seedItem.seedName || itemKey) + '（目前 ' + (currentTotal + 1) + ' / ' + st.remainingQuota + ' 包）', 'success', 2600);
+        }
+        return true;
+      }
+
+      function renderQuickCatalogChips() {
+        const container = document.getElementById('quickCatalogList');
+        if (!container) return;
+        const q = (document.getElementById('quickCatalogFilter')?.value || '').trim().toLowerCase();
+
+        const claimable = catalogItems.filter(function (c) {
+          const rem = typeof c.remainingPackages === 'number' ? c.remainingPackages : (parseInt(c.packages, 10) || 0);
+          if (rem <= 0) return false;
+          if (!q) return true;
+          return String(c.seedName || c.cropName || '').toLowerCase().indexOf(q) !== -1 ||
+            String(c.seedCode || c.tempCode || '').toLowerCase().indexOf(q) !== -1 ||
+            String(c.providerAlias || c.provider || '').toLowerCase().indexOf(q) !== -1;
+        });
+
+        if (claimable.length === 0) {
+          container.innerHTML = '<div class="col-12 small text-muted py-2">目前無可領取種子，可先至報到頁或暫時倉批次匯入種子。</div>';
+          return;
+        }
+
+        container.innerHTML = claimable.slice(0, 18).map(function (c) {
+          const code = c.seedCode || c.tempCode || c.id;
+          const rem = typeof c.remainingPackages === 'number' ? c.remainingPackages : c.packages;
+          return (
+            '<div class="col-sm-6">' +
+              '<button type="button" class="catalog-quick-chip w-100" onclick="addCatalogSeedById(\'' + Core.escapeHtml(c.id) + '\')">' +
+                '<div class="d-flex justify-content-between align-items-center">' +
+                  '<strong class="small text-white">' + Core.escapeHtml(c.seedName || c.cropName) + '</strong>' +
+                  '<span class="badge bg-info text-dark font-mono" style="font-size:0.68rem;">剩 ' + rem + '</span>' +
+                '</div>' +
+                '<div class="font-mono text-warning" style="font-size:0.7rem;">' + Core.escapeHtml(code) + '</div>' +
+              '</button>' +
+            '</div>'
+          );
+        }).join('');
+      }
+
+      function renderPendingCart() {
+        const listEl = document.getElementById('pendingCartList');
+        const badge = document.getElementById('cartTotalBagsBadge');
+        const totalBags = getCartTotalQty();
+        if (badge) badge.textContent = totalBags + ' 包';
+
+        if (pendingCart.length === 0) {
+          listEl.innerHTML =
+            '<div class="p-4 text-center rounded-3 text-muted small" style="background: rgba(13,30,21,0.45); border: 1px dashed rgba(116,198,157,0.28);">' +
+              '<i class="fa-solid fa-qrcode fs-2 mb-2 d-block opacity-50"></i>' +
+              '待確認清單為空<br>請掃描種子包 QR 碼、輸入編碼，或由左側快速點選加入' +
+            '</div>';
+          return;
+        }
+
+        listEl.innerHTML = pendingCart.map(function (item, idx) {
+          return (
+            '<div class="cart-row-card d-flex justify-content-between align-items-center gap-2">' +
+              '<div class="min-w-0">' +
+                '<div class="fw-bold text-white">' + Core.escapeHtml(item.seedName) + '</div>' +
+                '<div class="small font-mono text-warning">' + Core.escapeHtml(item.seedCode) + '</div>' +
+                '<div class="small text-muted">提供者：' + Core.escapeHtml(item.provider) + '</div>' +
+              '</div>' +
+              '<div class="d-flex align-items-center gap-2 flex-shrink-0">' +
+                '<button type="button" class="btn btn-sm btn-outline-light qty-stepper-btn" onclick="adjustCartQty(' + idx + ', -1)" aria-label="減少">-</button>' +
+                '<span class="fw-bold text-info font-mono fs-5 px-1">' + item.quantity + '</span>' +
+                '<button type="button" class="btn btn-sm btn-outline-info qty-stepper-btn" onclick="adjustCartQty(' + idx + ', 1)" aria-label="增加">+</button>' +
+                '<button type="button" class="btn btn-sm btn-outline-danger qty-stepper-btn ms-1" onclick="removeCartItem(' + idx + ')" aria-label="移除"><i class="fa-solid fa-trash"></i></button>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+      }
+
+      window.adjustCartQty = function (idx, delta) {
+        const item = pendingCart[idx];
+        if (!item) return;
+        const nextQty = item.quantity + delta;
+        if (nextQty <= 0) {
+          pendingCart.splice(idx, 1);
+        } else if (nextQty > item.maxStock) {
+          Core.showToast('已達此批次剩餘庫存上限 (' + item.maxStock + ' 包)', 'warning');
+          return;
+        } else {
+          item.quantity = nextQty;
+        }
+        renderPendingCart();
+        renderParticipantQuotaDashboard();
+      };
+
+      window.removeCartItem = function (idx) {
+        pendingCart.splice(idx, 1);
+        renderPendingCart();
+        renderParticipantQuotaDashboard();
+      };
+
+      window.clearPendingCart = function () {
+        pendingCart = [];
+        renderPendingCart();
+        renderParticipantQuotaDashboard();
+      };
+
+      window.submitFinalConfirmCheckout = async function () {
+        if (!activeParticipant) {
+          Core.showToast('請先選擇領取人', 'warning');
+          return;
+        }
+        const btn = document.getElementById('btnFinalizeCheckout');
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span> 核銷登記中...';
+
+        const res = await Core.confirmSeedClaims({
+          participantId: activeParticipant.id,
+          items: pendingCart,
+          finalizeExit: document.getElementById('chkFinalizeExit').checked,
+          notes: document.getElementById('confirmNotesInput').value.trim(),
+          confirmedBy: (await Core.isStaffAuthenticated()) ? '出口工作人員' : '民眾自助確認'
+        });
+
+        if (!res.ok) {
+          Core.showToast(res.error || '核銷失敗', 'danger', 5000);
+          renderParticipantQuotaDashboard();
+          return;
+        }
+
+        // Clear cart and refresh state
+        const confirmedRecords = res.records || [];
+        pendingCart = [];
+        document.getElementById('confirmNotesInput').value = '';
+        await loadConfirmPageData();
+
+        // Render success receipt modal
+        document.getElementById('receiptCodeDisplay').textContent = res.receiptCode;
+        document.getElementById('receiptSummaryText').innerHTML =
+          '<strong>' + Core.escapeHtml(res.participant.name) + '</strong> 本次已確認領取 <strong class="text-info">' + res.totalClaimedNow + ' 包</strong>種子，已同步寫入個人「領取清單」！（核銷後剩餘額度：<strong>' + res.remainingQuota + '</strong> 包）';
+        Core.renderQrCode(document.getElementById('receiptQrBox'), res.receiptCode, 150);
+
+        document.getElementById('receiptItemsBreakdown').innerHTML = confirmedRecords.map(function (r) {
+          return (
+            '<div class="d-flex justify-content-between py-1 border-bottom border-secondary border-opacity-25">' +
+              '<span><strong class="text-white">' + Core.escapeHtml(r.seedName) + '</strong> <code class="text-warning">' + Core.escapeHtml(r.seedCode) + '</code></span>' +
+              '<strong class="text-info">' + r.claimQuantity + ' 包</strong>' +
+            '</div>'
+          );
+        }).join('');
+
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('checkoutSuccessModal')).show();
+        Core.showToast('🎉 已登記 ' + res.totalClaimedNow + ' 包至領取清單並放行核銷！', 'success');
+      };
+
+      function renderRecentConfirms() {
+        const tbody = document.getElementById('recentConfirmTbody');
+        const badge = document.getElementById('recentConfirmCountBadge');
+        const allReceive = Core.readStorage(Core.STORAGE_KEYS.RECEIVE, []).filter(function (r) {
+          return !r.isHistorical && r.eventSession !== Core.HISTORICAL_SESSION;
+        });
+
+        if (badge) badge.textContent = allReceive.length + ' 筆';
+        if (!tbody) return;
+
+        if (allReceive.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-3">本次交流會尚無出口核銷紀錄</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = allReceive.slice(0, 20).map(function (r) {
+          return (
+            '<tr>' +
+              '<td><code class="text-info">' + Core.escapeHtml(r.transactionId || r.receiptCode || r.id) + '</code></td>' +
+              '<td class="fw-bold text-white">' + Core.escapeHtml(r.claimantName) + '</td>' +
+              '<td>' + Core.escapeHtml(r.seedName || r.cropName) + ' <small class="font-mono text-warning">' + Core.escapeHtml(r.seedCode || r.seedPackagingNumber || '') + '</small></td>' +
+              '<td><strong class="text-info">' + (r.claimQuantity || 1) + '</strong> 包</td>' +
+              '<td class="small text-muted">' + Core.escapeHtml(Core.formatDateTime(r.confirmedAt || r.createdAt)) + '</td>' +
+            '</tr>'
+          );
+        }).join('');
+      }
+
+      window.openPassScannerModal = function () {
+        const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('passScannerModal'));
+        modal.show();
+        setTimeout(async function () {
+          passCameraScanner = await Core.startQrScanner('confirmPassQrReader', {
+            onDecode: function (decoded) {
+              document.getElementById('manualPassSearchInput').value = decoded;
+              window.lookupPassManually();
+            },
+            onError: function (msg) {
+              Core.showToast(msg, 'info');
+            }
+          });
+        }, 350);
+      };
+
+      window.lookupPassManually = function () {
+        const raw = document.getElementById('manualPassSearchInput').value.trim();
+        if (!raw) return;
+        let key = raw;
+        if (raw.indexOf('SHUMEI-PASS:') === 0) {
+          key = raw.slice('SHUMEI-PASS:'.length).split('|')[0].trim();
+        }
+        const match = participants.find(function (p) {
+          return p.id === key || p.uid === key || p.name === key || p.name.indexOf(key) !== -1;
+        });
+        if (match) {
+          activeParticipant = match;
+          document.getElementById('participantSelect').value = match.id;
+          handleParticipantSelectChange(match.id);
+          bootstrap.Modal.getInstance(document.getElementById('passScannerModal'))?.hide();
+          Core.showToast('已載入領取人：' + match.name, 'success');
+        } else {
+          Core.showToast('找不到符合「' + key + '」的報到人員', 'warning');
+        }
+      };
+    })();
+  </script>
+</body>
+</html>

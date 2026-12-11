@@ -81,9 +81,12 @@ body::before {
   top: 0;
   z-index: 100;
   padding: 8px 14px;
+  min-height: 56px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
+  flex-wrap: nowrap;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.03);
 }
 
@@ -95,11 +98,29 @@ body::before {
   display: flex;
   align-items: center;
   gap: 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  min-width: 0;
 }
 
 .app-title img {
   height: 28px;
   width: 28px;
+  flex-shrink: 0;
+}
+
+.app-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .app-header-actions {
+    gap: 6px;
+  }
 }
 
 /* Glassmorphism Containers - Compact spacing */
@@ -693,10 +714,18 @@ input:focus, select:focus, textarea:focus {
   }
   .app-header-nav {
     display: flex;
-    gap: 20px;
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
+    align-items: center;
+    gap: 4px;
+    position: static;
+    transform: none;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .app-header-nav::-webkit-scrollbar {
+    display: none;
   }
 }
 

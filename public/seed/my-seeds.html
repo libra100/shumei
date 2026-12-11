@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>我的提供與領取清單 - 秀明種子交換會</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/natural-farm.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <style>
+    body {
+      background:
+        radial-gradient(circle at 12% 10%, rgba(0, 243, 255, 0.08), transparent 38%),
+        radial-gradient(circle at 86% 14%, rgba(255, 161, 0, 0.08), transparent 36%),
+        linear-gradient(155deg, #07120c 0%, #0e2218 52%, #091610 100%);
+      color: #f0f4f1;
+      min-height: 100vh;
+      font-family: 'Noto Sans TC', 'Inter', sans-serif;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.02;
+      background-image: radial-gradient(#ffffff 0.75px, transparent 0.75px);
+      background-size: 16px 16px;
+      z-index: 0;
+    }
+
+    main {
+      position: relative;
+      z-index: 1;
+    }
+
+    .font-mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .clean-glass {
+      background: rgba(16, 36, 26, 0.68);
+      backdrop-filter: blur(15px);
+      -webkit-backdrop-filter: blur(15px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 1.25rem;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.32);
+    }
+
+    .interactive {
+      transition: transform 0.24s cubic-bezier(0.22, 1.4, 0.36, 1), box-shadow 0.24s ease, border-color 0.2s ease, filter 0.2s ease;
+    }
+
+    .interactive:hover:not(:disabled) {
+      transform: scale(1.02);
+    }
+
+    .interactive:active:not(:disabled) {
+      transform: scale(0.98);
+      filter: brightness(1.1);
+      border-color: #00F3FF !important;
+      box-shadow: 0 0 10px rgba(0, 243, 255, 0.6) !important;
+    }
+
+    .seed-row-card {
+      background: rgba(13, 30, 21, 0.8);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 0.9rem;
+      padding: 0.85rem 1rem;
+    }
+
+    .quota-chip {
+      background: rgba(13, 30, 21, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 0.85rem;
+      padding: 0.6rem 0.9rem;
+      text-align: center;
+      min-width: 88px;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="exchangeTopNav"></div>
+
+  <main class="container py-4 pb-5 mb-5" style="max-width: 1020px;">
+    <!-- Personal Identity & Quota Summary Strip -->
+    <section id="identifiedBanner" class="clean-glass p-4 mb-4 d-none">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+        <div>
+          <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+            <h1 class="h4 fw-bold text-white mb-0" id="myUserName">—</h1>
+            <span id="myEntryBadge" class="badge bg-success">種子提供者</span>
+            <span id="myStampBadge" class="badge bg-warning text-dark d-none">集點卡</span>
+          </div>
+          <div class="small text-light opacity-75" id="myUserMeta">—</div>
+        </div>
+
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          <div class="quota-chip">
+            <div class="small text-light opacity-75">核定額度</div>
+            <div class="fs-5 fw-bold text-white font-mono" id="myQuotaTotal">0</div>
+          </div>
+          <div class="quota-chip">
+            <div class="small text-light opacity-75">已領取</div>
+            <div class="fs-5 fw-bold text-warning font-mono" id="myQuotaUsed">0</div>
+          </div>
+          <div class="quota-chip" style="border-color: rgba(0,243,255,0.45);">
+            <div class="small text-info">剩餘可選</div>
+            <div class="fs-5 fw-bold text-info font-mono" id="myQuotaRemain">0</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Private Unidentified Prompt -->
+    <section id="notIdentifiedCard" class="clean-glass p-4 mb-4 text-center d-none">
+      <i class="fa-solid fa-user-lock fs-2 text-info mb-2 d-block"></i>
+      <h1 class="h5 fw-bold text-white mb-2">請先報到或輸入您的姓名查詢個人清單</h1>
+      <p class="small text-light opacity-75 mb-3">為保護隱私，本頁僅顯示您個人的提供與領取紀錄。</p>
+      <form id="myQuickIdentifyForm" class="d-flex justify-content-center gap-2 flex-wrap mb-3" style="max-width: 420px; margin: 0 auto;">
+        <input type="text" id="myIdentifyNameInput" class="form-control bg-dark text-white border-secondary flex-grow-1" placeholder="輸入您的姓名查詢" required>
+        <button type="submit" class="btn btn-primary-custom rounded-pill px-4 fw-bold interactive">查詢</button>
+      </form>
+      <a href="/seed/checkin.html" class="btn btn-sm btn-outline-info rounded-pill px-3">前往個人報到頁</a>
+    </section>
+
+    <!-- Session Filter -->
+    <section id="dualListSection" class="d-none">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <div class="d-flex gap-2 flex-wrap" id="sessionFilterGroup">
+          <button type="button" class="btn btn-sm btn-info text-dark fw-bold rounded-pill px-3" data-session="all">全部紀錄</button>
+          <button type="button" class="btn btn-sm btn-outline-light rounded-pill px-3" data-session="current">本次交流會</button>
+          <button type="button" class="btn btn-sm btn-outline-warning rounded-pill px-3" data-session="2025-12">2025-12 歷史</button>
+        </div>
+        <span class="small text-light opacity-75" id="myTotalsSummary">提供 0 筆 ｜ 領取 0 筆</span>
+      </div>
+
+      <!-- Dual Lists: Provided & Claimed -->
+      <div class="row g-4">
+        <div class="col-lg-6">
+          <div class="clean-glass p-4 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+              <h2 class="h5 fw-bold text-white mb-0">
+                <i class="fa-solid fa-seedling text-success me-2"></i>我的提供清單
+              </h2>
+              <span class="badge bg-success bg-opacity-75 font-mono" id="providedCountBadge">0 筆 / 0 包</span>
+            </div>
+            <div id="providedListContainer" class="d-grid gap-2"></div>
+          </div>
+        </div>
+
+        <div class="col-lg-6">
+          <div class="clean-glass p-4 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+              <h2 class="h5 fw-bold text-white mb-0">
+                <i class="fa-solid fa-gift text-info me-2"></i>我的領取清單
+              </h2>
+              <span class="badge bg-info text-dark font-mono" id="receivedCountBadge">0 筆 / 0 包</span>
+            </div>
+            <div id="receivedListContainer" class="d-grid gap-2"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="/js/seed-taxonomy.js"></script>
+  <script src="/js/seed-exchange-core.js"></script>
+
+  <script>
+    (function () {
+      const Core = window.ShumeiSeedCore;
+
+      let activeSessionFilter = 'all';
+      let cachedProvided = [];
+      let cachedReceived = [];
+
+      function renderDualLists() {
+        const filterFn = function (item) {
+          if (activeSessionFilter === 'all') return true;
+          return item.sessionType === activeSessionFilter;
+        };
+
+        const prov = cachedProvided.filter(filterFn);
+        const recv = cachedReceived.filter(filterFn);
+
+        const provPkgs = prov.reduce(function (s, i) { return s + (parseInt(i.displayPackages, 10) || 0); }, 0);
+        const recvPkgs = recv.reduce(function (s, i) { return s + (parseInt(i.displayQuantity, 10) || 0); }, 0);
+
+        document.getElementById('providedCountBadge').textContent = prov.length + ' 筆 / ' + provPkgs + ' 包';
+        document.getElementById('receivedCountBadge').textContent = recv.length + ' 筆 / ' + recvPkgs + ' 包';
+        document.getElementById('myTotalsSummary').textContent = '提供 ' + prov.length + ' 筆（' + provPkgs + ' 包）｜ 領取 ' + recv.length + ' 筆（' + recvPkgs + ' 包）';
+
+        const provWrap = document.getElementById('providedListContainer');
+        if (prov.length === 0) {
+          provWrap.innerHTML =
+            '<div class="text-center py-4 small text-light opacity-50">' +
+              '尚無提供紀錄。<a href="/seed/swap.html" class="text-info ms-1">前往拍照登錄種子</a>' +
+            '</div>';
+        } else {
+          provWrap.innerHTML = prov.map(function (item) {
+            const isHist = item.sessionType === '2025-12';
+            return (
+              '<div class="seed-row-card">' +
+                '<div class="d-flex justify-content-between align-items-start gap-2">' +
+                  '<div style="min-width:0;">' +
+                    '<div class="fw-bold text-white">' + Core.escapeHtml(item.displayName) + '</div>' +
+                    '<div class="small font-mono text-warning">' + Core.escapeHtml(item.displayCode) + '</div>' +
+                    '<div class="small text-light opacity-75 mt-1">' +
+                      Core.escapeHtml(Core.getRegionText(item.regionCode || item.county, false)) +
+                      (item.displayDate ? ' ｜ ' + Core.escapeHtml(item.displayDate) : '') +
+                    '</div>' +
+                  '</div>' +
+                  '<div class="text-end flex-shrink-0">' +
+                    '<div class="fw-bold text-success font-mono">' + item.displayPackages + ' 包</div>' +
+                    '<span class="badge ' + (isHist ? 'bg-warning text-dark' : 'bg-info text-dark') + ' mt-1">' + (isHist ? '2025-12 歷史' : '本次') + '</span>' +
+                  '</div>' +
+                '</div>' +
+              '</div>'
+            );
+          }).join('');
+        }
+
+        const recvWrap = document.getElementById('receivedListContainer');
+        if (recv.length === 0) {
+          recvWrap.innerHTML = '<div class="text-center py-4 small text-light opacity-50">尚無領取紀錄</div>';
+        } else {
+          recvWrap.innerHTML = recv.map(function (item) {
+            const isHist = item.sessionType === '2025-12';
+            return (
+              '<div class="seed-row-card">' +
+                '<div class="d-flex justify-content-between align-items-start gap-2">' +
+                  '<div style="min-width:0;">' +
+                    '<div class="fw-bold text-white">' + Core.escapeHtml(item.displayName) + '</div>' +
+                    '<div class="small font-mono text-warning">' + Core.escapeHtml(item.displayCode) + '</div>' +
+                    '<div class="small text-light opacity-75 mt-1">' +
+                      (item.seedProvider ? '原提供：' + Core.escapeHtml(item.seedProvider) + ' ｜ ' : '') +
+                      Core.escapeHtml(item.displayDate || '') +
+                    '</div>' +
+                  '</div>' +
+                  '<div class="text-end flex-shrink-0">' +
+                    '<div class="fw-bold text-info font-mono">' + item.displayQuantity + ' 包</div>' +
+                    '<span class="badge ' + (isHist ? 'bg-warning text-dark' : 'bg-success') + ' mt-1">' + (isHist ? '2025-12 歷史' : '本次') + '</span>' +
+                  '</div>' +
+                '</div>' +
+              '</div>'
+            );
+          }).join('');
+        }
+      }
+
+      async function loadMyProfileAndLists(overrideName) {
+        const active = Core.getActiveUser();
+        const targetName = String(overrideName || (active && active.name) || '').trim();
+        const targetUid = (!overrideName && active && active.uid) ? active.uid : '';
+
+        if (!targetName && !targetUid) {
+          document.getElementById('identifiedBanner').classList.add('d-none');
+          document.getElementById('dualListSection').classList.add('d-none');
+          document.getElementById('notIdentifiedCard').classList.remove('d-none');
+          Core.updateNavQuotaPill(null);
+          return;
+        }
+
+        document.getElementById('notIdentifiedCard').classList.add('d-none');
+        document.getElementById('identifiedBanner').classList.remove('d-none');
+        document.getElementById('dualListSection').classList.remove('d-none');
+
+        let participant = null;
+        if (active && active.participantId && (!overrideName || active.name === targetName)) {
+          participant = await Core.getParticipantById(active.participantId);
+        }
+        if (!participant && targetName) {
+          const allLocal = Core.readStorage(Core.STORAGE_KEYS.PARTICIPANTS, []);
+          participant = allLocal.find(function (p) { return String(p.name || '').trim() === targetName; }) || null;
+        }
+
+        const stats = Core.getParticipantQuotaStats(participant);
+        document.getElementById('myUserName').textContent = (participant && participant.name) || targetName;
+        document.getElementById('myQuotaTotal').textContent = String(stats.totalQuota);
+        document.getElementById('myQuotaUsed').textContent = String(stats.usedQuota);
+        document.getElementById('myQuotaRemain').textContent = String(stats.remainingQuota);
+
+        const entryBadge = document.getElementById('myEntryBadge');
+        const stampBadge = document.getElementById('myStampBadge');
+        if (participant && participant.entryType === 'stamp_card') {
+          entryBadge.textContent = '集點卡入場';
+          entryBadge.className = 'badge bg-warning text-dark';
+          stampBadge.classList.remove('d-none');
+          stampBadge.textContent = participant.stampCardVerified
+            ? '集點卡已核對 (' + (participant.stampPoints || stats.totalQuota) + ' 點)'
+            : '集點卡待核對 (' + (participant.stampPoints || 0) + ' 點)';
+        } else {
+          entryBadge.textContent = '種子提供者 (1:1)';
+          entryBadge.className = 'badge bg-success';
+          stampBadge.classList.add('d-none');
+        }
+
+        document.getElementById('myUserMeta').textContent = participant
+          ? (Core.getRegionText(participant.regionCode, false) + ' ｜ ' + stats.statusLabel)
+          : '個人種子紀錄檢視';
+
+        Core.updateNavQuotaPill(participant);
+
+        const lists = await Core.fetchMySeedLists({ name: targetName, uid: targetUid });
+        cachedProvided = lists.provided || [];
+        cachedReceived = lists.received || [];
+        renderDualLists();
+      }
+
+      document.addEventListener('DOMContentLoaded', async function () {
+        Core.renderExchangeNav('exchangeTopNav', 'my-seeds', {
+          title: '秀明種子交換會',
+          subtitle: '我的清單'
+        });
+
+        document.getElementById('sessionFilterGroup').querySelectorAll('button').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            activeSessionFilter = this.dataset.session;
+            document.getElementById('sessionFilterGroup').querySelectorAll('button').forEach(function (b) {
+              b.className = 'btn btn-sm btn-outline-light rounded-pill px-3';
+            });
+            this.className = 'btn btn-sm btn-info text-dark fw-bold rounded-pill px-3';
+            renderDualLists();
+          });
+        });
+
+        document.getElementById('myQuickIdentifyForm').addEventListener('submit', async function (e) {
+          e.preventDefault();
+          const name = document.getElementById('myIdentifyNameInput').value.trim();
+          if (!name) return;
+          await loadMyProfileAndLists(name);
+        });
+
+        await loadMyProfileAndLists();
+      });
+    })();
+  </script>
+</body>
+
+</html>

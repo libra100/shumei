@@ -548,12 +548,13 @@ function editSeminar(id) {
   document.getElementById('structured-fields').style.display = 'block';
 
   // Pre-fill fields
+  const cleanOpt = (v) => (v && !['未提供', '未指定', '無', 'null'].includes(String(v).trim())) ? v : '';
   document.getElementById('sem_date').value = sem.date || '';
-  document.getElementById('sem_time').value = sem.time || '';
-  document.getElementById('sem_location').value = sem.location || '';
-  document.getElementById('sem_feelings').value = sem.feelings || '';
-  document.getElementById('sem_goals').value = sem.goals || '';
-  document.getElementById('sem_attendees').value = sem.attendees || '';
+  document.getElementById('sem_time').value = cleanOpt(sem.time);
+  document.getElementById('sem_location').value = cleanOpt(sem.location);
+  document.getElementById('sem_feelings').value = cleanOpt(sem.feelings);
+  document.getElementById('sem_goals').value = cleanOpt(sem.goals);
+  document.getElementById('sem_attendees').value = cleanOpt(sem.attendees);
 
   // Determine if member is in allMembers or custom
   const member = allMembers.find(m => m.id === sem.memberId || (sem.memberName && m.name === sem.memberName));

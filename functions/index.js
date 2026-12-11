@@ -32,12 +32,17 @@ const {
 } = require("./activityReminders");
 const {
   resolveLineSpeakerName,
-  normalizeSeminarNameField
+  normalizeSeminarNameField,
+  cleanSeminarOptionalField,
+  buildSeminarRegistrationFlexMessage
 } = require("./nameResolver");
 const {
   resolveCadreBinding,
   rebuildMemberDirectory
 } = require("./authHandlers");
+const {
+  createSeedExchangeEndpoints
+} = require("./seedExchangeHandlers");
 const {
   isActivityAssignIntent,
   isActivityCreateIntent,
@@ -48,7 +53,6 @@ const {
 const {
   detectImageMimeType,
   normalizeAdmissionDate,
-  getTodayTaipeiDateStr,
   cleanPersonName,
   normalizeMobilePhone,
   normalizeLandlineTel,
@@ -56,7 +60,12 @@ const {
   resolveAdmissionPart,
   alignNameToMemberBook,
   findDuplicateMember,
-  inferMemberLeader
+  inferMemberLeader,
+  PENDING_ADMISSION_TTL_MS,
+  parsePendingAdmissionDateReply,
+  looksLikeDateAttempt,
+  isCancelPendingAdmissionCmd,
+  isPendingAdmissionActive
 } = require("./ocrHelpers");
 
 admin.initializeApp();
@@ -168,6 +177,78 @@ function getFriendlyErrorMessage(err, context = "general") {
   return `抱歉，系統處理時發生異常（${errMsg.slice(0, 35)}...），請稍後再試一次。`;
 }
 
+// Helper: 將已齊備入信日期與姓名的願書資料寫入 member 集合（含防重複檢查與 ID 碰撞處理）
+async function commitAdmissionMember({ memberDocs, admissionData, joinDate, editorLabel, usedModel }) {
+  const duplicateDoc = findDuplicateMember(memberDocs, {
+    name: admissionData.name,
+    born: admissionData.born,
+    joinDate,
+    phone: admissionData.phone
+  });
+  if (duplicateDoc) {
+    const existingUrl = "https://shumei-2025.web.app/youth/admin.html?q=" + encodeURIComponent(duplicateDoc.name);
+    const dupGuides = Array.isArray(duplicateDoc.guide) ? duplicateDoc.guide.filter(Boolean).join("、") : "無";
+    const dupMsg = appendModelTag(
+      `⚠️ 名冊中已存在「${duplicateDoc.name}」（編號: ${duplicateDoc.id}），為避免重複建檔已略過新增。\n\n📅 入信日期：${duplicateDoc.id.replace(/A+$/, "")}\n🎂 出生日期：${duplicateDoc.born || "未註明"}\n🤝 介紹人：${dupGuides}\n🚩 所屬組長：${duplicateDoc.leader || "未分組"}\n\n🔗 前往確認或更新資料：\n${existingUrl}`,
+      usedModel
+    );
+    return { duplicate: true, replyText: dupMsg };
+  }
+
+  let joinDateId = joinDate;
+  let exists = true;
+  while (exists) {
+    const docSnap = await db.collection("member").doc(joinDateId).get();
+    if (docSnap.exists) {
+      joinDateId += "A";
+    } else {
+      exists = false;
+    }
+  }
+
+  const guideList = Array.isArray(admissionData.guide) ? admissionData.guide.filter(Boolean) : [];
+  const guideAlignNotes = Array.isArray(admissionData.guideAlignNotes) ? admissionData.guideAlignNotes : [];
+  const unclearFields = Array.isArray(admissionData.unclearFields) ? admissionData.unclearFields : [];
+  const noteStr = admissionData.note || "";
+
+  await db.collection("member").doc(joinDateId).set({
+    name: admissionData.name,
+    guide: guideList,
+    sewajin: admissionData.sewajin || "",
+    adress: admissionData.adress || "",
+    tel: admissionData.tel || "",
+    phone: admissionData.phone || "",
+    born: admissionData.born || "",
+    leader: admissionData.leader || "",
+    note: noteStr,
+    post: admissionData.post !== undefined
+      ? admissionData.post
+      : ((noteStr && noteStr.includes("助教師")) ? "助教師" : ((noteStr && noteStr.includes("世話人")) ? "世話人" : "")),
+    connect: true,
+    part: admissionData.part || "青年部",
+    source: "line_ocr",
+    createdBy: editorLabel,
+    lastEditor: editorLabel,
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    updatedAt: admin.firestore.FieldValue.serverTimestamp()
+  });
+
+  const webUrl = "https://shumei-2025.web.app/youth/admin.html?q=" + encodeURIComponent(admissionData.name);
+  const alignNotice = guideAlignNotes.length > 0
+    ? `\n✨ 已自動對齊名冊姓名：${guideAlignNotes.join("、")}`
+    : "";
+  const unclearNote = unclearFields.length > 0
+    ? `\n🔍 建議至名冊複核以下較模糊欄位：${unclearFields.join("、")}`
+    : "";
+
+  const replyText = appendModelTag(
+    `🎉 收到入信願書！已成功為「${admissionData.name}」建立成員資料。\n\n📅 入信日期：${joinDate} (編號: ${joinDateId})\n🎂 出生日期：${admissionData.born || "未註明"}\n🤝 介紹人：${guideList.join("、") || "無"}\n🌾 世話人：${admissionData.sewajin || "無"}\n🚩 所屬組長：${admissionData.leader || "未分組"}\n🏛️ 所屬部門：${admissionData.part || "青年部"}\n📞 電話：${admissionData.phone || admissionData.tel || "未註明"}\n🏠 地址：${admissionData.adress || "未註明"}\n✍️ 建檔人員：${editorLabel}${alignNotice}${unclearNote}\n\n🔗 點此查看青年部名冊：\n${webUrl}`,
+    usedModel
+  );
+
+  return { duplicate: false, joinDateId, replyText };
+}
+
 // 2. Background Function to process the event using Gemini API
 exports.processLineEvent = onMessagePublished(
   {
@@ -210,10 +291,15 @@ exports.processLineEvent = onMessagePublished(
     const isFeedbackCmd = /^(?:建議|反饋|許願|功能建議|升級建議|回報問題|系統建議)(?:\s+|：|:)(.+)$/i.test(userMessage.trim()) ||
       (/^(?:我希望|希望能|能不能|可不可以|可以請小助理|希望小助理|許願)/.test(userMessage.trim()) && userMessage.trim().length >= 4);
 
-    // 個人對話 (1對1) 或圖片一律處理；群組或聊天室則需標記機器人或命中關鍵字
-    const isForBot = isPrivateChat || isTagged || isGenericStatsCmd || isEditorAuthCmd || isEditorListCmd || isJyoreiKeyword || isLineageKeyword || isSeminarKeyword || isActivityCmd || isActivityAssignCmd || isActivityCreateCmd || isFeedbackCmd || isFeedbackQueryCmd || isImage;
+    // 個人對話 (1對1) 或圖片一律處理；群組或聊天室則需標記機器人、命中關鍵字或疑似回覆待補入信日期
+    const isOriginallyForBot = isPrivateChat || isTagged || isGenericStatsCmd || isEditorAuthCmd || isEditorListCmd || isJyoreiKeyword || isLineageKeyword || isSeminarKeyword || isActivityCmd || isActivityAssignCmd || isActivityCreateCmd || isFeedbackCmd || isFeedbackQueryCmd || isImage;
+    const isPendingAdmissionReplyCandidate = !isImage && Boolean(userId) && (
+      parsePendingAdmissionDateReply(userMessage) !== null ||
+      isCancelPendingAdmissionCmd(userMessage) ||
+      looksLikeDateAttempt(userMessage)
+    );
 
-    if (!isForBot) {
+    if (!isOriginallyForBot && !isPendingAdmissionReplyCandidate) {
       return; // 忽略群組中的一般閒聊，不回覆且不呼叫 AI
     }
 
@@ -558,6 +644,91 @@ exports.processLineEvent = onMessagePublished(
     }
 
     // ==========================================
+    // 功能零點七：待補「入信日期」之暫存願書回覆處理 (15 分鐘 TTL)
+    // ==========================================
+    if (isPendingAdmissionReplyCandidate) {
+      try {
+        const pendingRef = db.collection("pending_admissions").doc(userId);
+        const pendingSnap = await pendingRef.get();
+        if (pendingSnap.exists) {
+          const pendingData = pendingSnap.data() || {};
+          if (!isPendingAdmissionActive(pendingData)) {
+            await pendingRef.delete().catch(() => {});
+            if (isPrivateChat && (parsePendingAdmissionDateReply(userMessage) !== null || isCancelPendingAdmissionCmd(userMessage))) {
+              await replyOrPushMessage(client, {
+                replyToken,
+                userId,
+                isPrivateChat,
+                logger,
+                messages: [{
+                  type: "text",
+                  text: `⌛「${pendingData.name || "前一份"}」的入信願書暫存已超過 15 分鐘自動清除（未寫入名冊），請重新拍照上傳願書。`
+                }]
+              });
+              return;
+            }
+          } else if (isCancelPendingAdmissionCmd(userMessage)) {
+            await pendingRef.delete();
+            await replyOrPushMessage(client, {
+              replyToken,
+              userId,
+              isPrivateChat,
+              logger,
+              messages: [{
+                type: "text",
+                text: `🗑️ 已取消「${pendingData.name}」的待補日期暫存資料，未寫入名冊。`
+              }]
+            });
+            return;
+          } else {
+            const replyJoinDate = parsePendingAdmissionDateReply(userMessage);
+            if (replyJoinDate) {
+              const memberSnap = await db.collection("member").get();
+              const memberDocs = [];
+              memberSnap.forEach((doc) => {
+                memberDocs.push({ id: doc.id, ...doc.data() });
+              });
+              const commitRes = await commitAdmissionMember({
+                memberDocs,
+                admissionData: pendingData,
+                joinDate: replyJoinDate,
+                editorLabel: pendingData.editorLabel || `${userName} (LINE)`,
+                usedModel: pendingData.usedModel || null
+              });
+              await pendingRef.delete();
+              await replyOrPushMessage(client, {
+                replyToken,
+                userId,
+                isPrivateChat,
+                logger,
+                messages: [{ type: "text", text: commitRes.replyText }]
+              });
+              return;
+            }
+            if (looksLikeDateAttempt(userMessage)) {
+              await replyOrPushMessage(client, {
+                replyToken,
+                userId,
+                isPrivateChat,
+                logger,
+                messages: [{
+                  type: "text",
+                  text: `⚠️ 您輸入的日期格式或日數有誤，請重新回覆「${pendingData.name}」的入信日期（例如：2026-03-15、115/3/15、20260315，或「今天」）；輸入「取消」則放棄暫存。`
+                }]
+              });
+              return;
+            }
+          }
+        }
+      } catch (pendingErr) {
+        logger.error("Error handling pending admission reply", pendingErr);
+      }
+      if (!isOriginallyForBot) {
+        return;
+      }
+    }
+
+    // ==========================================
     // 功能一：紙本「入信願書」拍照 OCR 自動建檔
     // ==========================================
     if (isImage) {
@@ -661,7 +832,7 @@ exports.processLineEvent = onMessagePublished(
           model: aiResponse.usedModel || null
         });
 
-        // 情況 A：已辨識出為願書且取得入信者姓名（含防重複檢查、名冊對齊、自動推斷組長與缺日降級）
+        // 情況 A：已辨識出為願書且取得入信者姓名（含防重複檢查、名冊對齊、自動推斷組長；缺入信日期改暫存 15 分鐘待補）
         if (parsedData.isAdmissionForm && parsedName) {
           const [memberSnap, youthDoc, editorsDoc] = await Promise.all([
             db.collection("member").get(),
@@ -673,45 +844,6 @@ exports.processLineEvent = onMessagePublished(
           memberSnap.forEach((doc) => {
             memberDocs.push({ id: doc.id, ...doc.data() });
           });
-
-          // 防重複建檔檢查 (#6)
-          const duplicateDoc = findDuplicateMember(memberDocs, {
-            name: parsedName,
-            born: normalizedBorn,
-            joinDate: normalizedJoinDate,
-            phone: normalizedPhone
-          });
-          if (duplicateDoc) {
-            const existingUrl = "https://shumei-2025.web.app/youth/admin.html?q=" + encodeURIComponent(duplicateDoc.name);
-            const dupGuides = Array.isArray(duplicateDoc.guide) ? duplicateDoc.guide.filter(Boolean).join("、") : "無";
-            const dupMsg = appendModelTag(
-              `⚠️ 名冊中已存在「${duplicateDoc.name}」（編號: ${duplicateDoc.id}），為避免重複建檔已略過新增。\n\n📅 入信日期：${duplicateDoc.id.replace(/A+$/, "")}\n🎂 出生日期：${duplicateDoc.born || "未註明"}\n🤝 介紹人：${dupGuides}\n🚩 所屬組長：${duplicateDoc.leader || "未分組"}\n\n🔗 前往確認或更新資料：\n${existingUrl}`,
-              aiResponse.usedModel
-            );
-            await replyOrPushMessage(client, {
-              replyToken,
-              userId,
-              isPrivateChat,
-              logger,
-              messages: [{ type: "text", text: dupMsg }]
-            });
-            return;
-          }
-
-          const usedTodayFallback = !normalizedJoinDate;
-          const finalJoinDate = normalizedJoinDate || getTodayTaipeiDateStr();
-
-          // 檢查 ID 碰撞並遞增補綴 'A'
-          let joinDateId = finalJoinDate;
-          let exists = true;
-          while (exists) {
-            const docSnap = await db.collection("member").doc(joinDateId).get();
-            if (docSnap.exists) {
-              joinDateId += "A";
-            } else {
-              exists = false;
-            }
-          }
 
           const rawGuideList = Array.isArray(parsedData.guide)
             ? parsedData.guide.filter(Boolean)
@@ -752,8 +884,7 @@ exports.processLineEvent = onMessagePublished(
 
           const finalBorn = normalizedBorn || (parsedData.born && String(parsedData.born).trim() !== "null" ? String(parsedData.born).trim() : "");
           const noteStr = parsedData.note && String(parsedData.note).trim() !== "null" ? String(parsedData.note).trim() : "";
-
-          await db.collection("member").doc(joinDateId).set({
+          const admissionData = {
             name: parsedName,
             guide: alignedGuides,
             sewajin: alignedSewajin,
@@ -764,37 +895,98 @@ exports.processLineEvent = onMessagePublished(
             leader: inferredLeader,
             note: noteStr,
             post: (noteStr && noteStr.includes("助教師")) ? "助教師" : ((noteStr && noteStr.includes("世話人")) ? "世話人" : ""),
-            connect: true,
             part: resolvedPart,
-            source: "line_ocr",
-            createdBy: editorLabel,
-            lastEditor: editorLabel,
-            createdAt: admin.firestore.FieldValue.serverTimestamp(),
-            updatedAt: admin.firestore.FieldValue.serverTimestamp()
+            guideAlignNotes,
+            unclearFields
+          };
+
+          // 若入信日期明確：立即防重複檢查並寫入 member
+          if (normalizedJoinDate) {
+            const commitRes = await commitAdmissionMember({
+              memberDocs,
+              admissionData,
+              joinDate: normalizedJoinDate,
+              editorLabel,
+              usedModel: aiResponse.usedModel
+            });
+            if (userId) {
+              db.collection("pending_admissions").doc(userId).delete().catch(() => {});
+            }
+            await replyOrPushMessage(client, {
+              replyToken,
+              userId,
+              isPrivateChat,
+              logger,
+              messages: [{ type: "text", text: commitRes.replyText }]
+            });
+            return;
+          }
+
+          // 若缺入信日期：先用已有欄位（姓名+生日/手機）預檢是否重複；未重複則暫存 15 分鐘等幹部回覆日期
+          const preDuplicateDoc = findDuplicateMember(memberDocs, {
+            name: parsedName,
+            born: finalBorn,
+            joinDate: null,
+            phone: normalizedPhone
           });
+          if (preDuplicateDoc) {
+            const existingUrl = "https://shumei-2025.web.app/youth/admin.html?q=" + encodeURIComponent(preDuplicateDoc.name);
+            const dupGuides = Array.isArray(preDuplicateDoc.guide) ? preDuplicateDoc.guide.filter(Boolean).join("、") : "無";
+            const dupMsg = appendModelTag(
+              `⚠️ 名冊中已存在「${preDuplicateDoc.name}」（編號: ${preDuplicateDoc.id}），為避免重複建檔已略過新增。\n\n📅 入信日期：${preDuplicateDoc.id.replace(/A+$/, "")}\n🎂 出生日期：${preDuplicateDoc.born || "未註明"}\n🤝 介紹人：${dupGuides}\n🚩 所屬組長：${preDuplicateDoc.leader || "未分組"}\n\n🔗 前往確認或更新資料：\n${existingUrl}`,
+              aiResponse.usedModel
+            );
+            await replyOrPushMessage(client, {
+              replyToken,
+              userId,
+              isPrivateChat,
+              logger,
+              messages: [{ type: "text", text: dupMsg }]
+            });
+            return;
+          }
 
-          const webUrl = "https://shumei-2025.web.app/youth/admin.html?q=" + encodeURIComponent(parsedName);
-          const dateWarning = usedTodayFallback
-            ? `\n⚠️ 願書入信日期未填寫或較模糊，暫以今日 (${finalJoinDate}) 建檔，可至名冊微調`
-            : "";
-          const alignNotice = guideAlignNotes.length > 0
-            ? `\n✨ 已自動對齊名冊姓名：${guideAlignNotes.join("、")}`
-            : "";
-          const unclearNote = unclearFields.length > 0
-            ? `\n🔍 建議至名冊複核以下較模糊欄位：${unclearFields.join("、")}`
-            : "";
+          if (userId) {
+            await db.collection("pending_admissions").doc(userId).set({
+              ...admissionData,
+              editorLabel,
+              usedModel: aiResponse.usedModel || null,
+              expiresAtMs: Date.now() + PENDING_ADMISSION_TTL_MS,
+              createdAt: admin.firestore.FieldValue.serverTimestamp()
+            });
 
-          const replyText = appendModelTag(
-            `🎉 收到入信願書！已成功為「${parsedName}」建立成員資料。\n\n📅 入信日期：${finalJoinDate} (編號: ${joinDateId})${dateWarning}\n🎂 出生日期：${finalBorn || "未註明"}\n🤝 介紹人：${alignedGuides.join("、") || "無"}\n🌾 世話人：${alignedSewajin || "無"}\n🚩 所屬組長：${inferredLeader || "未分組"}\n🏛️ 所屬部門：${resolvedPart}\n📞 電話：${normalizedPhone || normalizedTel || "未註明"}\n🏠 地址：${normalizedAdress || "未註明"}\n✍️ 建檔人員：${editorLabel}${alignNotice}${unclearNote}\n\n🔗 點此查看青年部名冊：\n${webUrl}`,
+            const alignNotice = guideAlignNotes.length > 0
+              ? `\n✨ 已自動對齊名冊姓名：${guideAlignNotes.join("、")}`
+              : "";
+            const replyHint = isPrivateChat
+              ? "💬 請在 15 分鐘內直接回覆入信日期（例如：2026-03-15、115/3/15、20260315，或回覆「今天」），我會立即以正確主鍵完成建檔；輸入「取消」則放棄暫存。"
+              : "💬 請在 15 分鐘內 @Shumei Helper 並附上入信日期（例如：@Shumei Helper 2026-03-15 或 115/3/15），我會立即完成建檔；輸入「@Shumei Helper 取消」則放棄暫存。";
+
+            const pendingMsg = appendModelTag(
+              `📄 已辨識為「入信願書」（入信者：**${parsedName}**），但願書上的「入信日期」空白或較模糊。\n\n⚠️ 因資料庫主鍵為入信日期，此筆資料已先為您**暫存 15 分鐘（尚未寫入名冊）**：\n🎂 出生日期：${finalBorn || "未註明"}\n🤝 介紹人：${alignedGuides.join("、") || "無"}\n🌾 世話人：${alignedSewajin || "無"}\n🚩 所屬組長：${inferredLeader || "未分組"}\n🏛️ 所屬部門：${resolvedPart}\n📞 電話：${normalizedPhone || normalizedTel || "未註明"}\n🏠 地址：${normalizedAdress || "未註明"}${alignNotice}\n\n${replyHint}`,
+              aiResponse.usedModel
+            );
+
+            await replyOrPushMessage(client, {
+              replyToken,
+              userId,
+              isPrivateChat,
+              logger,
+              messages: [{ type: "text", text: pendingMsg }]
+            });
+            return;
+          }
+
+          const noDateMsg = appendModelTag(
+            `📄 已辨識為「入信願書」（入信者：${parsedName}），但「入信日期」空白或較模糊無法確認。因名冊主鍵為入信日期，尚未寫入資料庫，請對準入信日期區再傳送一次！`,
             aiResponse.usedModel
           );
-
           await replyOrPushMessage(client, {
             replyToken,
             userId,
             isPrivateChat,
             logger,
-            messages: [{ type: "text", text: replyText }]
+            messages: [{ type: "text", text: noDateMsg }]
           });
           return;
         }
@@ -1216,8 +1408,9 @@ exports.processLineEvent = onMessagePublished(
           replyText += "🔺" + dateKey + "\n";
           grouped[dateKey].forEach(sem => {
             let attendeesStr = "";
-            if (sem.attendees && sem.attendees !== "無" && sem.attendees.trim() !== "") {
-              let cleanedAttendees = sem.attendees.replace(/[,，\s]+/g, "、").replace(/^、|、$/g, "");
+            const cleanedSemAttendees = cleanSeminarOptionalField(sem.attendees);
+            if (cleanedSemAttendees) {
+              let cleanedAttendees = cleanedSemAttendees.replace(/[,，\s]+/g, "、").replace(/^、|、$/g, "");
               attendeesStr = "（" + cleanedAttendees + "）";
             }
             replyText += count + "." + sem.memberName + attendeesStr + "\n";
@@ -1625,6 +1818,7 @@ exports.processLineEvent = onMessagePublished(
       }
 
       let replyText = "";
+      let replyMessages = null;
 
       const hasMember = parsedData.memberName && parsedData.memberName !== "未提供" && parsedData.memberName !== "null";
       const hasDate = parsedData.date && parsedData.date !== "未提供" && parsedData.date !== "null";
@@ -1656,11 +1850,11 @@ exports.processLineEvent = onMessagePublished(
           lineDisplayName: userName,
           memberName: finalMemberName,
           date: parsedData.date,
-          time: parsedData.time || "未提供",
-          location: parsedData.location || "未提供",
-          feelings: parsedData.feelings || "未提供",
-          goals: parsedData.goals || "未提供",
-          attendees: finalAttendees || "無",
+          time: cleanSeminarOptionalField(parsedData.time),
+          location: cleanSeminarOptionalField(parsedData.location),
+          feelings: cleanSeminarOptionalField(parsedData.feelings),
+          goals: cleanSeminarOptionalField(parsedData.goals),
+          attendees: cleanSeminarOptionalField(finalAttendees),
           createdAt: admin.firestore.FieldValue.serverTimestamp()
         };
         if (matchedTargetDoc && matchedTargetDoc.id) {
@@ -1672,7 +1866,17 @@ exports.processLineEvent = onMessagePublished(
 
         const webUrl = "https://shumei-2025.web.app/youth/seminar.html?q=" + encodeURIComponent(finalMemberName);
 
-        replyText = "收到您的登記資訊！\n\n成員：" + finalMemberName + "\n日期：" + parsedData.date + " " + (parsedData.time || "") + "\n地點：" + (parsedData.location || "未提供") + "\n感受：" + (parsedData.feelings || "未提供") + "\n目標：" + (parsedData.goals || "未提供") + "\n參加者：" + (finalAttendees || "無") + "\n\n已為您成功同步至網站紀錄！\n🔗 點此查看網站紀錄：\n" + webUrl;
+        replyMessages = [buildSeminarRegistrationFlexMessage({
+          memberName: finalMemberName,
+          date: parsedData.date,
+          time: seminarPayload.time,
+          location: seminarPayload.location,
+          feelings: seminarPayload.feelings,
+          goals: seminarPayload.goals,
+          attendees: seminarPayload.attendees,
+          webUrl,
+          usedModel: aiResponse.usedModel
+        })];
       } else {
         if (parsedData.reply && (isPrivateChat || isTagged)) {
           replyText = parsedData.reply;
@@ -1681,7 +1885,12 @@ exports.processLineEvent = onMessagePublished(
         }
       }
 
-      if (replyText !== "") {
+      if (replyMessages) {
+        await client.replyMessage({
+          replyToken: replyToken,
+          messages: replyMessages,
+        });
+      } else if (replyText !== "") {
         replyText = appendModelTag(replyText, aiResponse.usedModel);
         await client.replyMessage({
           replyToken: replyToken,
@@ -2052,4 +2261,17 @@ exports.syncPublicMemberDirectory = onDocumentWritten(
     }
   }
 );
+
+// ==========================================
+// 13. 秀明種子交換會安全後端 API（報到查驗 / 名冊查詢 / 集點卡核額 / 領取確認 / 序號 / 批次上傳 / 雙清單 / AI 拍照辨識）
+// ==========================================
+const seedExchangeEndpoints = createSeedExchangeEndpoints({ db, onRequest, logger, geminiApiKey });
+exports.verifySeedProvider = seedExchangeEndpoints.verifySeedProvider;
+exports.searchSeedProviders = seedExchangeEndpoints.searchSeedProviders;
+exports.grantParticipantQuota = seedExchangeEndpoints.grantParticipantQuota;
+exports.confirmSeedClaims = seedExchangeEndpoints.confirmSeedClaims;
+exports.getNextSeedSeq = seedExchangeEndpoints.getNextSeedSeq;
+exports.batchUploadSeeds = seedExchangeEndpoints.batchUploadSeeds;
+exports.getMySeedHistory = seedExchangeEndpoints.getMySeedHistory;
+exports.recognizeSeedPhoto = seedExchangeEndpoints.recognizeSeedPhoto;
 

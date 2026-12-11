@@ -20,8 +20,18 @@ function createGeminiClient(apiKey) {
   return new GoogleGenAI({ apiKey });
 }
 
+const INTERACTION_CONTENT_TYPES = new Set(["text", "image", "audio", "video", "document"]);
+
+function isInteractionContentPart(part) {
+  return typeof part === "string" ||
+    Boolean(part && typeof part === "object" && INTERACTION_CONTENT_TYPES.has(part.type));
+}
+
 /**
- * Normalizes a string or multimodal parts array into Interactions API `input`.
+ * Normalizes a string or multimodal parts array into Interactions API v1 `input`.
+ * Raw content parts (strings or { type: 'text'|'image'|'audio'|'video'|'document' })
+ * are wrapped into a `user_input` step: `[{ type: "user_input", content: [...] }]`.
+ * Already-wrapped step arrays (e.g. `[{ type: "user_input", ... }]`) are preserved as-is.
  * @param {string|Array<string|object>} promptOrParts
  * @returns {string|Array<object>}
  */
@@ -29,15 +39,16 @@ function normalizeInteractionInput(promptOrParts) {
   if (typeof promptOrParts === "string") {
     return promptOrParts;
   }
-  if (!Array.isArray(promptOrParts)) {
+  if (!Array.isArray(promptOrParts) || promptOrParts.length === 0) {
     return promptOrParts;
   }
-  return promptOrParts.map((part) => {
-    if (typeof part === "string") {
-      return { type: "text", text: part };
-    }
-    return part;
-  });
+  if (promptOrParts.every(isInteractionContentPart)) {
+    const contentParts = promptOrParts.map((part) => (
+      typeof part === "string" ? { type: "text", text: part } : part
+    ));
+    return [{ type: "user_input", content: contentParts }];
+  }
+  return promptOrParts;
 }
 
 /**
@@ -330,6 +341,52 @@ const ACTIVITY_ASSIGN_CONFIG = {
   }
 };
 
+const SEED_PHOTO_RECOGNIZE_CONFIG = {
+  thinkingLevel: "low",
+  temperature: 0,
+  responseFormat: {
+    type: "text",
+    mime_type: "application/json",
+    schema: {
+      type: "object",
+      properties: {
+        isSeedPhoto: { type: "boolean", description: "照片是否包含種子包裝、手寫或印刷種子標籤、或種子清冊" },
+        summary: { type: ["string", "null"], description: "簡短繁體中文摘要說明辨識結果，若非種子照片則友善提示" },
+        items: {
+          type: "array",
+          description: "照片中辨識出的所有種子項目（單包為 1 筆，多包並列請依序拆成多筆）",
+          items: {
+            type: "object",
+            properties: {
+              cropName: { type: ["string", "null"], description: "作物或品種中文主名稱（如 黑柿番茄、白杏菜、台南3號青仁黑豆）" },
+              subVariety: { type: ["string", "null"], description: "副品種、俗名、顏色或特色（無則 null）" },
+              cropFamilyCode: { type: ["string", "null"], description: "官方 v2.2 17 科屬兩碼代碼：CU/FA/PO/BR/SO/AS/MA/LA/AP/AM/AL/CO/PG/LI/AR/ZI/ZZ" },
+              varietyCode: { type: ["string", "null"], description: "2~5 碼大寫英數品種簡碼（無法判斷則 null）" },
+              farmingMethodCode: { type: ["string", "null"], description: "官方農法碼：S(秀明自然農法)/N(廣義自然農法)/O(有機栽培)/C(慣行農法)" },
+              harvestDate: { type: ["string", "null"], description: "採收年月 YYYY-MM（民國年如 114/115 自動加 1911 換算為 2025/2026）" },
+              generation: { type: ["integer", "null"], description: "自家留種世代整數（如 F3/第3代 -> 3，未註明則 null）" },
+              regionCode: { type: ["string", "null"], description: "採種地區代碼（台灣 TW01~TW22、日本 JP01~JP47、PE/ES/US，無法判斷則 null）" },
+              regionName: { type: ["string", "null"], description: "採種縣市中文名稱（無括號、統一使用「台」字，如 台北市、台中市、台南市、台東縣）" },
+              providerName: { type: ["string", "null"], description: "提供農友姓名或農莊名稱（未寫則 null）" },
+              packages: { type: ["integer", "null"], description: "種子包數正整數（未標明則 1）" },
+              grams: { type: ["integer", "null"], description: "重量公克數整數（未標明則 null）" },
+              notes: { type: ["string", "null"], description: "標籤上手寫或印刷之特性、心得、地點細節或備註" },
+              confidence: { type: ["number", "null"], description: "辨識信心度 0.0 ~ 1.0" },
+              unclearFields: {
+                type: ["array", "null"],
+                items: { type: "string" },
+                description: "字跡模糊、被遮擋或標籤未標明需使用者複核的欄位名稱陣列"
+              }
+            },
+            required: ["cropName"]
+          }
+        }
+      },
+      required: ["isSeedPhoto", "items"]
+    }
+  }
+};
+
 module.exports = {
   GEMINI_MODEL_FALLBACK_ORDER,
   createGeminiClient,
@@ -342,5 +399,6 @@ module.exports = {
   LINEAGE_QUERY_CONFIG,
   SEMINAR_PARSE_CONFIG,
   ACTIVITY_CREATE_CONFIG,
-  ACTIVITY_ASSIGN_CONFIG
+  ACTIVITY_ASSIGN_CONFIG,
+  SEED_PHOTO_RECOGNIZE_CONFIG
 };

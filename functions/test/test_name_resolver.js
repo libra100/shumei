@@ -8,7 +8,10 @@ const assert = require('assert');
 const {
   normalizeToDbMemberName,
   resolveLineSpeakerName,
-  normalizeSeminarNameField
+  normalizeSeminarNameField,
+  cleanSeminarOptionalField,
+  buildSeminarRegistrationReply,
+  buildSeminarRegistrationFlexMessage
 } = require('../nameResolver');
 
 console.log('🧪 開始執行 LINE 姓名與資料庫人名解析單元測試...\n');
@@ -175,6 +178,98 @@ async function runAllTests() {
       false
     );
     assert.strictEqual(normalizedSelf, '張詠喆');
+  });
+
+  await test('cleanSeminarOptionalField: 清除「未提供」「無」「null」等佔位字串並保留實質內容', async () => {
+    assert.strictEqual(cleanSeminarOptionalField('未提供'), '');
+    assert.strictEqual(cleanSeminarOptionalField(' 未指定 '), '');
+    assert.strictEqual(cleanSeminarOptionalField('無'), '');
+    assert.strictEqual(cleanSeminarOptionalField('null'), '');
+    assert.strictEqual(cleanSeminarOptionalField(null), '');
+    assert.strictEqual(cleanSeminarOptionalField(undefined), '');
+    assert.strictEqual(cleanSeminarOptionalField('台北會館'), '台北會館');
+  });
+
+  await test('buildSeminarRegistrationReply: 若選填欄位為「未提供」或空值則不顯示該列', async () => {
+    const partialReply = buildSeminarRegistrationReply({
+      memberName: '王小明',
+      date: '2026-12-07',
+      time: null,
+      location: '未提供',
+      feelings: '',
+      goals: '未提供',
+      attendees: '無',
+      webUrl: 'https://shumei-2025.web.app/youth/seminar.html?q=%E7%8E%8B%E5%B0%8F%E6%98%8E'
+    });
+    assert.ok(partialReply.includes('成員：王小明'));
+    assert.ok(partialReply.includes('日期：2026-12-07\n'));
+    assert.ok(!partialReply.includes('未提供'));
+    assert.ok(!partialReply.includes('地點：'));
+    assert.ok(!partialReply.includes('感受：'));
+    assert.ok(!partialReply.includes('目標：'));
+    assert.ok(!partialReply.includes('參加者：'));
+
+    const fullReply = buildSeminarRegistrationReply({
+      memberName: '王小明',
+      date: '2026-12-07',
+      time: '15:00',
+      location: '台北會館',
+      feelings: '很感動',
+      goals: '下週帶朋友來淨靈',
+      attendees: '蔡松恩、林心媛',
+      webUrl: 'https://shumei-2025.web.app/youth/seminar.html?q=%E7%8E%8B%E5%B0%8F%E6%98%8E'
+    });
+    assert.ok(fullReply.includes('日期：2026-12-07 15:00'));
+    assert.ok(fullReply.includes('地點：台北會館'));
+    assert.ok(fullReply.includes('感受：很感動'));
+    assert.ok(fullReply.includes('目標：下週帶朋友來淨靈'));
+    assert.ok(fullReply.includes('參加者：蔡松恩、林心媛'));
+  });
+
+  await test('buildSeminarRegistrationFlexMessage: 產出 LINE 圖文卡並自動隱藏未提供欄位', async () => {
+    const webUrl = 'https://shumei-2025.web.app/youth/seminar.html?q=%E7%8E%8B%E5%B0%8F%E6%98%8E';
+    const partialFlex = buildSeminarRegistrationFlexMessage({
+      memberName: '王小明',
+      date: '2026-12-07',
+      time: '',
+      location: '未提供',
+      feelings: null,
+      goals: '未提供',
+      attendees: '無',
+      webUrl,
+      usedModel: 'gemini-3.8-flash'
+    });
+    assert.strictEqual(partialFlex.type, 'flex');
+    assert.strictEqual(partialFlex.contents.type, 'bubble');
+    assert.ok(partialFlex.altText.includes('王小明'));
+    assert.strictEqual(partialFlex.contents.footer.contents[0].action.uri, webUrl);
+
+    const partialJson = JSON.stringify(partialFlex.contents);
+    assert.ok(partialJson.includes('成員：王小明'));
+    assert.ok(partialJson.includes('2026-12-07'));
+    assert.ok(partialJson.includes('⚡ 運算模型：gemini-3.8-flash'));
+    assert.ok(!partialJson.includes('未提供'));
+    assert.ok(!partialJson.includes('地點'));
+    assert.ok(!partialJson.includes('參加者'));
+    assert.ok(!partialJson.includes('當下感受'));
+    assert.ok(!partialJson.includes('信仰目標'));
+
+    const fullFlex = buildSeminarRegistrationFlexMessage({
+      memberName: '王小明',
+      date: '2026-12-07',
+      time: '15:00',
+      location: '台北會館',
+      feelings: '很感動',
+      goals: '下週帶朋友來淨靈',
+      attendees: '蔡松恩、林心媛',
+      webUrl
+    });
+    const fullJson = JSON.stringify(fullFlex.contents);
+    assert.ok(fullJson.includes('2026-12-07 15:00'));
+    assert.ok(fullJson.includes('台北會館'));
+    assert.ok(fullJson.includes('蔡松恩、林心媛'));
+    assert.ok(fullJson.includes('很感動'));
+    assert.ok(fullJson.includes('下週帶朋友來淨靈'));
   });
 
   console.log(`\n🎉 全部 ${passedTests} 項姓名解析單元測試順利通過！`);

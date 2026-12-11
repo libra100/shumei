@@ -1,0 +1,2820 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>工作人員專屬前台總控台 - 秀明自然農法種子交流會</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/natural-farm.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <style>
+    :root {
+      --shumei-deep: #1B4332;
+      --shumei-gold: #FFA100;
+      --shumei-cyan: #00F3FF;
+    }
+
+    body {
+      background:
+        radial-gradient(circle at 12% 8%, rgba(0, 243, 255, 0.08), transparent 36%),
+        radial-gradient(circle at 88% 12%, rgba(255, 161, 0, 0.09), transparent 38%),
+        linear-gradient(155deg, #07120c 0%, #0e2218 48%, #091610 100%);
+      color: #f0f4f1;
+      min-height: 100vh;
+      font-family: 'Noto Sans TC', 'Inter', sans-serif;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.02;
+      background-image: radial-gradient(#ffffff 0.75px, transparent 0.75px);
+      background-size: 16px 16px;
+      z-index: 0;
+    }
+
+    main {
+      position: relative;
+      z-index: 1;
+    }
+
+    .font-mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .staff-glass {
+      background: rgba(16, 36, 26, 0.68);
+      backdrop-filter: blur(15px);
+      -webkit-backdrop-filter: blur(15px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 1.25rem;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
+    }
+
+    .interactive {
+      transition: transform 0.24s cubic-bezier(0.22, 1.4, 0.36, 1), box-shadow 0.24s ease, border-color 0.2s ease, filter 0.2s ease;
+    }
+
+    .interactive:hover:not(:disabled) {
+      transform: scale(1.02);
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42);
+    }
+
+    .interactive:active:not(:disabled) {
+      transform: scale(0.98);
+      filter: brightness(1.1);
+      border-color: #00F3FF !important;
+      box-shadow: 0 0 10px rgba(0, 243, 255, 0.65) !important;
+    }
+
+    .staff-command-tabs .nav-link {
+      color: #cfe4d8;
+      background: rgba(13, 30, 21, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 999px;
+      padding: 0.68rem 1.2rem;
+      font-weight: 700;
+      transition: all 0.22s ease;
+    }
+
+    .staff-command-tabs .nav-link:hover {
+      color: #ffffff;
+      border-color: rgba(0, 243, 255, 0.45);
+      transform: translateY(-1px);
+    }
+
+    .staff-command-tabs .nav-link.active {
+      color: #091810;
+      background: linear-gradient(135deg, #00F3FF, #52b788);
+      border-color: #00F3FF;
+      box-shadow: 0 0 14px rgba(0, 243, 255, 0.38);
+    }
+
+    .kpi-tile {
+      background: rgba(13, 30, 21, 0.8);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 1rem;
+      padding: 1rem 1.1rem;
+    }
+
+    .quota-meter-box {
+      background: rgba(13, 30, 21, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 1rem;
+      padding: 0.85rem 0.75rem;
+      text-align: center;
+    }
+
+    /* High-contrast dark-green glass table header (never low-contrast light grey) */
+    .staff-table {
+      --bs-table-bg: transparent;
+      --bs-table-color: #e9f3ed;
+      --bs-table-border-color: rgba(255, 255, 255, 0.1);
+      --bs-table-hover-bg: rgba(0, 243, 255, 0.06);
+      --bs-table-hover-color: #ffffff;
+    }
+
+    .staff-table thead th {
+      background: rgba(13, 30, 21, 0.94) !important;
+      color: #95d5b2 !important;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      border-bottom: 1.5px solid rgba(0, 243, 255, 0.28) !important;
+      white-space: nowrap;
+      padding: 0.78rem 0.75rem;
+    }
+
+    .staff-table tbody td {
+      vertical-align: middle;
+      padding: 0.75rem;
+      background: rgba(11, 24, 17, 0.45);
+    }
+
+    .participant-card {
+      background: rgba(13, 30, 21, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 1rem;
+      padding: 1rem 1.15rem;
+    }
+
+    .participant-card.highlight-focus {
+      border-color: #00F3FF;
+      box-shadow: 0 0 18px rgba(0, 243, 255, 0.3);
+    }
+
+    .catalog-chip {
+      background: rgba(27, 67, 50, 0.65);
+      border: 1px solid rgba(0, 243, 255, 0.35);
+      color: #edf7f1;
+      border-radius: 999px;
+      padding: 0.42rem 0.85rem;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+
+    .catalog-chip:hover {
+      border-color: #00F3FF;
+      background: rgba(0, 243, 255, 0.18);
+      color: #ffffff;
+    }
+
+    .qr-reader-frame {
+      min-height: 240px;
+      border-radius: 1rem;
+      overflow: hidden;
+      background: rgba(0, 0, 0, 0.55);
+      border: 1.5px dashed rgba(0, 243, 255, 0.45);
+    }
+
+    /* 100x60mm thermal label preview & print styling */
+    .thermal-label-preview {
+      width: 100mm;
+      min-height: 60mm;
+      max-width: 100%;
+      background: #ffffff;
+      color: #111111;
+      border: 2px solid #1B4332;
+      border-radius: 8px;
+      padding: 4.5mm;
+      margin: 0 auto;
+      box-sizing: border-box;
+      font-family: 'Noto Sans TC', sans-serif;
+    }
+
+    @media print {
+      @page {
+        size: 100mm 60mm;
+        margin: 0;
+      }
+
+      body * {
+        visibility: hidden !important;
+      }
+
+      #thermalLabelPrintArea,
+      #thermalLabelPrintArea * {
+        visibility: visible !important;
+      }
+
+      #thermalLabelPrintArea {
+        position: fixed !important;
+        left: 0 !important;
+        top: 0 !important;
+        width: 100mm !important;
+        height: 60mm !important;
+        margin: 0 !important;
+        border: none !important;
+        border-radius: 0 !important;
+        padding: 4mm !important;
+        background: #ffffff !important;
+        color: #000000 !important;
+        box-shadow: none !important;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <!-- Top Nav (managed by seed-exchange-core.js; strictly isolates staff links until logged in) -->
+  <div id="exchangeTopNav"></div>
+
+  <main class="container py-4 pb-5 mb-4">
+
+    <!-- =================================================================== -->
+    <!-- 0. 嚴格工作人員登入閘門 (未驗證前只顯示此登入卡，完全隱藏所有管理畫面) -->
+    <!-- =================================================================== -->
+    <section id="staffLoginGate" class="row justify-content-center py-4">
+      <div class="col-lg-6 col-md-8">
+        <div class="staff-glass p-4 p-md-5 text-center" style="border-color: rgba(255, 161, 0, 0.45);">
+          <div class="mb-3">
+            <span class="badge rounded-pill px-3 py-2" style="background: rgba(255,161,0,0.16); color: #ffca3a; border: 1px solid rgba(255,161,0,0.45);">
+              <i class="fa-solid fa-shield-halved me-1"></i> 工作人員權限控管區
+            </span>
+          </div>
+          <h1 class="h3 fw-bold text-white mb-2">秀明種子交流會 ． 前台管理總控台</h1>
+          <p class="small text-light opacity-75 mb-4">
+            本區整合「報到與集點卡核額台」、「AI 拍照與批次登錄」、「離開掃碼確認放行台」及「暫時倉進出與活動後入庫」，僅限授權工作人員登入使用。
+          </p>
+
+          <form id="staffGateLoginForm" class="text-start">
+            <label for="staffGatePassword" class="form-label small text-warning fw-bold">工作人員授權密碼</label>
+            <div class="input-group input-group-lg mb-3">
+              <span class="input-group-text bg-dark text-warning border-secondary"><i class="fa-solid fa-key"></i></span>
+              <input type="password" id="staffGatePassword" class="form-control bg-dark text-white border-secondary" placeholder="請輸入現場工作人員密碼" autocomplete="current-password" required>
+            </div>
+            <div id="staffGateError" class="alert alert-danger py-2 px-3 small d-none mb-3"></div>
+            <button type="submit" id="btnStaffGateSubmit" class="btn btn-warning text-dark w-100 py-3 fw-bold fs-6 rounded-pill interactive mb-3">
+              <i class="fa-solid fa-unlock-keyhole me-2"></i>驗證並進入工作人員總控台
+            </button>
+          </form>
+
+          <!-- 本機 localhost 沙盒測試快捷鈕（正式線上站永不顯示） -->
+          <div id="staffGateSandboxBox" class="d-none pt-2 pb-3 border-top border-secondary border-opacity-25">
+            <div class="small text-info mb-2">
+              <i class="fa-solid fa-flask me-1"></i> 偵測到本機測試沙盒（localhost），可一鍵開啟離線沙盒工作人員模式（不寫入線上正式庫）
+            </div>
+            <button type="button" id="btnStaffGateSandbox" class="btn btn-outline-info w-100 rounded-pill py-2 fw-bold interactive">
+              <i class="fa-solid fa-bolt me-1"></i>本機測試沙盒：一鍵進入工作人員模式
+            </button>
+          </div>
+
+          <div class="pt-3 border-top border-secondary border-opacity-25 d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <a href="/seed/checkin.html" class="btn btn-sm btn-outline-light rounded-pill px-3">
+              <i class="fa-solid fa-arrow-left me-1"></i>返回個人報到頁
+            </a>
+            <a href="/seed/swap.html" class="btn btn-sm btn-outline-secondary rounded-pill px-3">
+              <i class="fa-solid fa-camera me-1"></i>個人拍照登錄種子
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- 1. 登入後解鎖：工作人員四合一指揮總控台                                 -->
+    <!-- =================================================================== -->
+    <section id="staffCommandWorkspace" class="d-none">
+
+      <!-- Header + Live KPI Strip -->
+      <div class="staff-glass p-3 p-md-4 mb-4" style="border-color: rgba(0, 243, 255, 0.32);">
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-3">
+          <div>
+            <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+              <span class="badge rounded-pill bg-warning text-dark fw-bold px-3 py-1">
+                <i class="fa-solid fa-shield-check me-1"></i>工作人員已授權
+              </span>
+              <span id="staffModeBadge" class="badge rounded-pill bg-info bg-opacity-25 text-info border border-info border-opacity-50">連線同步中</span>
+            </div>
+            <h1 class="h3 fw-bold text-white mb-1">秀明種子交流會 ． 工作人員管理總控台</h1>
+            <p class="small text-light opacity-75 mb-0">
+              官方規則：<strong>種子一換一（帶幾包換幾包，無 5 包上限）</strong>｜<strong>集點卡最高 5 點（最多換 5 包）</strong>｜方案 B 無括號台灣全縣市與日本行政區。
+            </p>
+          </div>
+          <div class="d-flex gap-2 flex-wrap">
+            <button type="button" id="btnStaffSyncAll" class="btn btn-outline-info btn-sm rounded-pill px-3 fw-bold interactive">
+              <i class="fa-solid fa-rotate me-1"></i>重新整理資料
+            </button>
+            <button type="button" id="btnStaffLogoutTop" class="btn btn-outline-danger btn-sm rounded-pill px-3 fw-bold interactive">
+              <i class="fa-solid fa-right-from-bracket me-1"></i>登出工作人員模式
+            </button>
+          </div>
+        </div>
+
+        <div class="row g-2">
+          <div class="col-6 col-md-3">
+            <div class="kpi-tile">
+              <div class="small text-light opacity-75">已報到人數</div>
+              <div class="fs-3 fw-bold text-white font-mono" id="kpiTotalParticipants">0</div>
+              <div class="small text-success" id="kpiActiveParticipants">可入場 0 人</div>
+            </div>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="kpi-tile">
+              <div class="small text-light opacity-75">待核額 / 待核集點卡</div>
+              <div class="fs-3 fw-bold text-warning font-mono" id="kpiPendingVerify">0</div>
+              <div class="small text-warning opacity-75" id="kpiPendingStamp">集點卡待核 0 人</div>
+            </div>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="kpi-tile">
+              <div class="small text-light opacity-75">本次暫時倉 (進 / 出 / 剩)</div>
+              <div class="fs-3 fw-bold text-info font-mono" id="kpiVaultSummary">0 / 0 / 0</div>
+              <div class="small text-info opacity-75" id="kpiVaultBatches">共 0 批次（新場次空倉）</div>
+            </div>
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="kpi-tile">
+              <div class="small text-light opacity-75">今日確認放行領取</div>
+              <div class="fs-3 fw-bold text-success font-mono" id="kpiClaimedBags">0</div>
+              <div class="small text-light opacity-75" id="kpiCompletedExits">已離場核銷 0 人</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4 Main Command Tabs -->
+      <ul class="nav nav-pills staff-command-tabs gap-2 mb-4" id="staffMainTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+          <button class="nav-link active interactive" id="tabBtn-checkin" data-bs-toggle="pill" data-bs-target="#tabPane-checkin" data-tab-key="checkin" type="button" role="tab">
+            <i class="fa-solid fa-clipboard-check me-1"></i>報到與集點卡核額台
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link interactive" id="tabBtn-intake" data-bs-toggle="pill" data-bs-target="#tabPane-intake" data-tab-key="intake" type="button" role="tab">
+            <i class="fa-solid fa-camera-retro me-1"></i>AI 拍照登錄 &amp; 批次上傳
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link interactive" id="tabBtn-confirm" data-bs-toggle="pill" data-bs-target="#tabPane-confirm" data-tab-key="confirm" type="button" role="tab">
+            <i class="fa-solid fa-qrcode me-1"></i>離開掃碼確認放行台
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link interactive" id="tabBtn-vault" data-bs-toggle="pill" data-bs-target="#tabPane-vault" data-tab-key="vault" type="button" role="tab">
+            <i class="fa-solid fa-boxes-stacked me-1"></i>暫時倉進出 &amp; 活動後入庫
+          </button>
+        </li>
+      </ul>
+
+      <div class="tab-content">
+
+        <!-- =============================================================== -->
+        <!-- TAB 1: 報到與集點卡核額台                                        -->
+        <!-- =============================================================== -->
+        <div class="tab-pane fade show active" id="tabPane-checkin" role="tabpanel">
+          <div class="row g-4">
+            <!-- Left: Participants Queue & Quota Control -->
+            <div class="col-lg-8">
+              <div class="staff-glass p-3 p-md-4">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                  <h2 class="h5 fw-bold text-white mb-0">
+                    <i class="fa-solid fa-users-viewfinder text-info me-2"></i>現場報到名單與核發額度
+                  </h2>
+                  <div class="d-flex gap-2 flex-wrap">
+                    <button type="button" id="btnScanPassCheckin" class="btn btn-sm btn-outline-info rounded-pill px-3 fw-bold interactive">
+                      <i class="fa-solid fa-qrcode me-1"></i>掃描入場通行碼
+                    </button>
+                    <button type="button" id="btnOpenWalkinModal" class="btn btn-sm btn-warning text-dark rounded-pill px-3 fw-bold interactive">
+                      <i class="fa-solid fa-user-plus me-1"></i>現場代客報到 / 集點卡註冊
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Search & Filter Pills -->
+                <div class="row g-2 mb-3">
+                  <div class="col-md-5">
+                    <div class="input-group input-group-sm">
+                      <span class="input-group-text bg-dark text-info border-secondary"><i class="fa-solid fa-magnifying-glass"></i></span>
+                      <input type="text" id="staffPartSearch" class="form-control bg-dark text-white border-secondary" placeholder="搜尋姓名、電話、農場、集點卡號...">
+                    </div>
+                  </div>
+                  <div class="col-md-7 d-flex flex-wrap gap-1 align-items-center" id="staffPartFilterGroup">
+                    <button type="button" class="btn btn-sm btn-info text-dark fw-bold rounded-pill px-3" data-filter="all">全部</button>
+                    <button type="button" class="btn btn-sm btn-outline-warning rounded-pill px-3" data-filter="pending_stamp">待核集點卡</button>
+                    <button type="button" class="btn btn-sm btn-outline-light rounded-pill px-3" data-filter="pending">待核額度</button>
+                    <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-3" data-filter="active">可入場</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-filter="completed">已核銷離場</button>
+                  </div>
+                </div>
+
+                <!-- Participants List Container -->
+                <div id="staffParticipantsList" class="d-grid gap-3"></div>
+              </div>
+            </div>
+
+            <!-- Right: 2,283-Provider Registry Search & Rule Card -->
+            <div class="col-lg-4">
+              <div class="staff-glass p-3 p-md-4 mb-4">
+                <h3 class="h6 fw-bold text-warning mb-2">
+                  <i class="fa-solid fa-address-book me-1"></i>官方農友提供者名冊查詢（2,283 筆）
+                </h3>
+                <p class="small text-light opacity-75 mb-3">
+                  輸入農友姓名、手機末碼、農場名稱或提供者編號，查詢核對後可一鍵帶入現場報到。
+                </p>
+                <form id="providerRegistrySearchForm" class="input-group input-group-sm mb-3">
+                  <input type="text" id="providerRegistrySearchInput" class="form-control bg-dark text-white border-secondary" placeholder="姓名 / 電話 / 農場 / 編號">
+                  <button type="submit" id="btnSearchProviderRegistry" class="btn btn-outline-warning fw-bold">查詢</button>
+                </form>
+                <div id="providerRegistryResults" class="d-grid gap-2" style="max-height: 420px; overflow-y: auto;">
+                  <div class="small text-light opacity-50 text-center py-3">請輸入關鍵字查詢官方農友名冊</div>
+                </div>
+              </div>
+
+              <div class="staff-glass p-3">
+                <h3 class="h6 fw-bold text-info mb-2"><i class="fa-solid fa-scale-balanced me-1"></i>現場核額檢核基準</h3>
+                <ul class="small text-light opacity-75 mb-0 ps-3 d-grid gap-1">
+                  <li><strong>種子提供者（一換一）</strong>：系統自動彙總該提供者本次已登錄總包數，帶幾包換幾包（不受 5 包上限限制）。</li>
+                  <li><strong>集點卡入場</strong>：核對實體集點卡後給予點數對應額度，<strong>最高 5 點（最多 5 包）</strong>，系統自動攔截超過 5 點。</li>
+                  <li><strong>單鍵接力放行</strong>：任一報到者卡片皆可點「帶入離開確認放行台」，直接切換至離開掃碼核銷。</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- =============================================================== -->
+        <!-- TAB 2: AI 拍照登錄 & 批次上傳種子                                -->
+        <!-- =============================================================== -->
+        <div class="tab-pane fade" id="tabPane-intake" role="tabpanel">
+          <div class="d-grid gap-4">
+            <!-- 2A: Primary AI Vision Photo Upload Widget -->
+            <div id="staffAiPhotoWidget"></div>
+
+            <!-- 2B: Batch CSV / JSON / Excel Paste Upload -->
+            <div class="staff-glass p-3 p-md-4">
+              <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                <div>
+                  <h2 class="h5 fw-bold text-white mb-1">
+                    <i class="fa-solid fa-file-import text-warning me-2"></i>批次匯入已整理種子（CSV / JSON / Excel 貼上表格）
+                  </h2>
+                  <p class="small text-light opacity-75 mb-0">
+                    主辦方與工作人員可一次貼上整理好的種子清冊，系統自動套用 17 科屬、方案 B 無括號地區與 14~18 碼官方編碼，預覽無誤後一鍵入倉。
+                  </p>
+                </div>
+                <div class="d-flex gap-2 flex-wrap">
+                  <button type="button" id="btnStaffDownloadTemplate" class="btn btn-sm btn-outline-light rounded-pill px-3">
+                    <i class="fa-solid fa-download me-1"></i>下載 CSV 範本
+                  </button>
+                  <button type="button" id="btnStaffFillSample" class="btn btn-sm btn-outline-info rounded-pill px-3">
+                    <i class="fa-solid fa-wand-sparkles me-1"></i>填入測試範例
+                  </button>
+                </div>
+              </div>
+
+              <div class="row g-3 mb-3">
+                <div class="col-md-4">
+                  <label for="staffBatchFileInput" class="form-label small text-light">上傳 CSV / JSON 檔案</label>
+                  <input type="file" id="staffBatchFileInput" accept=".csv,.tsv,.json,.txt" class="form-control form-control-sm bg-dark text-white border-secondary">
+                </div>
+                <div class="col-md-8">
+                  <label for="staffBatchTextarea" class="form-label small text-light">或直接從 Excel / Google Sheets 複製貼上</label>
+                  <textarea id="staffBatchTextarea" rows="4" class="form-control form-control-sm bg-dark text-white border-secondary font-mono" placeholder="作物名稱,品系,科屬,農法,縣市,採收年月,世代,包數,提供者,備註"></textarea>
+                </div>
+              </div>
+
+              <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                <div class="small text-info" id="staffBatchParseInfo">尚未解析批次資料</div>
+                <div class="d-flex gap-2">
+                  <button type="button" id="btnStaffParseBatch" class="btn btn-outline-warning btn-sm rounded-pill px-4 fw-bold interactive">
+                    <i class="fa-solid fa-magnifying-glass-chart me-1"></i>解析並預覽官方編碼
+                  </button>
+                  <button type="button" id="btnStaffCommitBatch" class="btn btn-success btn-sm rounded-pill px-4 fw-bold interactive" disabled>
+                    <i class="fa-solid fa-cloud-arrow-up me-1"></i>確認批次寫入暫時倉
+                  </button>
+                </div>
+              </div>
+
+              <div id="staffBatchPreviewWrap" class="table-responsive d-none">
+                <table class="table table-sm staff-table align-middle mb-0">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>作物 / 品種</th>
+                      <th>科屬 &amp; 農法</th>
+                      <th>採種地區</th>
+                      <th>包數 (1:1)</th>
+                      <th>提供者</th>
+                      <th>官方長編碼預覽</th>
+                    </tr>
+                  </thead>
+                  <tbody id="staffBatchPreviewBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- 2C: Collapsible Manual Single Entry Fallback -->
+            <details class="staff-glass p-3 p-md-4">
+              <summary class="fw-bold text-light" style="cursor: pointer;">
+                <i class="fa-solid fa-keyboard text-info me-2"></i>展開手動單筆登錄（支援官方 17 科屬、方案 B 無括號地區與自動查重）
+              </summary>
+              <form id="staffManualIntakeForm" class="mt-3 pt-3 border-top border-secondary border-opacity-25">
+                <div class="row g-3">
+                  <div class="col-md-4">
+                    <label for="mCropName" class="form-label small text-light">作物 / 品種名稱 *</label>
+                    <input type="text" id="mCropName" class="form-control bg-dark text-white border-secondary" placeholder="例：黑柿番茄、白蘿蔔" required>
+                    <div id="mVarietyHint" class="small text-info mt-1"></div>
+                  </div>
+                  <div class="col-md-4">
+                    <label for="mFamilySelect" class="form-label small text-light">植物科屬 (17 科屬)</label>
+                    <select id="mFamilySelect" class="form-select bg-dark text-white border-secondary"></select>
+                  </div>
+                  <div class="col-md-2 col-6">
+                    <label for="mVarCode" class="form-label small text-light">品種簡碼</label>
+                    <input type="text" id="mVarCode" maxlength="5" class="form-control bg-dark text-warning font-mono fw-bold border-secondary" placeholder="自動">
+                  </div>
+                  <div class="col-md-2 col-6">
+                    <label for="mPackages" class="form-label small text-light">包數 (1:1) *</label>
+                    <input type="number" id="mPackages" min="1" max="500" value="5" class="form-control bg-dark text-info fw-bold border-secondary" required>
+                  </div>
+                  <div class="col-md-3 col-6">
+                    <label for="mMethodSelect" class="form-label small text-light">採種農法</label>
+                    <select id="mMethodSelect" class="form-select bg-dark text-white border-secondary"></select>
+                  </div>
+                  <div class="col-md-3 col-6">
+                    <label for="mRegionSelect" class="form-label small text-light">採種地區 (方案 B 無括號)</label>
+                    <select id="mRegionSelect" class="form-select bg-dark text-white border-secondary"></select>
+                  </div>
+                  <div class="col-md-2 col-6">
+                    <label for="mHarvestDate" class="form-label small text-light">採收年月</label>
+                    <input type="month" id="mHarvestDate" value="2026-05" class="form-control bg-dark text-white border-secondary">
+                  </div>
+                  <div class="col-md-2 col-6">
+                    <label for="mGeneration" class="form-label small text-light">留種世代</label>
+                    <input type="number" id="mGeneration" min="1" max="99" value="3" class="form-control bg-dark text-white border-secondary">
+                  </div>
+                  <div class="col-md-2">
+                    <label for="mProviderName" class="form-label small text-light">提供農友 *</label>
+                    <input type="text" id="mProviderName" class="form-control bg-dark text-white border-secondary" placeholder="提供者姓名" required>
+                  </div>
+                  <div class="col-md-8">
+                    <label for="mNotes" class="form-label small text-light">備註 / 栽培特性</label>
+                    <input type="text" id="mNotes" class="form-control bg-dark text-white border-secondary" placeholder="選填（例：自家留種第3代、耐梅雨）">
+                  </div>
+                  <div class="col-md-4 d-flex align-items-end">
+                    <button type="submit" class="btn btn-primary-custom w-100 fw-bold rounded-pill py-2 interactive">
+                      <i class="fa-solid fa-plus-circle me-1"></i>查重並單筆入倉
+                    </button>
+                  </div>
+                </div>
+                <div class="mt-3 p-2.5 px-3 rounded-3 d-flex justify-content-between align-items-center flex-wrap gap-2" style="background: rgba(27,67,50,0.5); border: 1px solid rgba(0,243,255,0.3);">
+                  <span class="small text-info fw-bold">官方長編碼即時預覽：<code id="mCodePreview" class="text-warning fs-6 ms-1">—</code></span>
+                  <span class="small text-light opacity-75">寫入前會自動比對本次暫時倉與 2025-12 歷史備份</span>
+                </div>
+              </form>
+            </details>
+          </div>
+        </div>
+
+        <!-- =============================================================== -->
+        <!-- TAB 3: 離開掃碼確認放行台                                        -->
+        <!-- =============================================================== -->
+        <div class="tab-pane fade" id="tabPane-confirm" role="tabpanel">
+          <!-- Participant Selector + 4-Box Quota Meter -->
+          <div class="staff-glass p-3 p-md-4 mb-4">
+            <div class="row g-3 align-items-end mb-3">
+              <div class="col-md-7">
+                <label for="confirmParticipantSelect" class="form-label small text-info fw-bold">
+                  <i class="fa-solid fa-user-tag me-1"></i>步驟 1：選擇或掃描即將離場核銷的參加者
+                </label>
+                <select id="confirmParticipantSelect" class="form-select form-select-lg bg-dark text-white border-info">
+                  <option value="">-- 請選擇已報到人員 --</option>
+                </select>
+              </div>
+              <div class="col-md-5 d-flex gap-2 flex-wrap">
+                <button type="button" id="btnScanPassForConfirm" class="btn btn-outline-info flex-grow-1 py-2.5 fw-bold rounded-pill interactive">
+                  <i class="fa-solid fa-qrcode me-1"></i>掃描入場通行碼
+                </button>
+                <button type="button" id="btnReloadConfirmData" class="btn btn-outline-light py-2.5 px-3 rounded-pill interactive" title="重新載入名單與種子庫存">
+                  <i class="fa-solid fa-rotate"></i>
+                </button>
+              </div>
+            </div>
+
+            <!-- Selected Participant Banner & 4-Box Quota Meter -->
+            <div id="confirmParticipantMeta" class="small text-light opacity-75 mb-3">尚未選擇離場人員</div>
+
+            <div class="row g-2 mb-3">
+              <div class="col-6 col-md-3">
+                <div class="quota-meter-box">
+                  <div class="small text-light opacity-75">核定總額度</div>
+                  <div class="fs-3 fw-bold text-white font-mono" id="confirmQuotaTotal">0</div>
+                </div>
+              </div>
+              <div class="col-6 col-md-3">
+                <div class="quota-meter-box">
+                  <div class="small text-light opacity-75">先前已領</div>
+                  <div class="fs-3 fw-bold text-secondary font-mono" id="confirmQuotaUsed">0</div>
+                </div>
+              </div>
+              <div class="col-6 col-md-3">
+                <div class="quota-meter-box" style="border-color: rgba(255,161,0,0.45);">
+                  <div class="small text-warning">本次待確認</div>
+                  <div class="fs-3 fw-bold text-warning font-mono" id="confirmQuotaPending">0</div>
+                </div>
+              </div>
+              <div class="col-6 col-md-3">
+                <div class="quota-meter-box" id="confirmQuotaAfterBox" style="border-color: rgba(0,243,255,0.45);">
+                  <div class="small text-info">確認後剩餘</div>
+                  <div class="fs-3 fw-bold text-info font-mono" id="confirmQuotaAfter">0</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Red Over-Quota Blocker -->
+            <div id="confirmOverQuotaAlert" class="alert alert-danger fw-bold d-none mb-0">
+              <i class="fa-solid fa-hand me-2"></i><span id="confirmOverQuotaText">超額警戒！本次待確認包數超過剩餘額度，已自動鎖定放行按鈕，請減少種子包數或回「報到與集點卡核額台」確認額度。</span>
+            </div>
+          </div>
+
+          <!-- Scanner / Manual Input + Multi-Bag Cart -->
+          <div class="row g-4 mb-4">
+            <div class="col-lg-6">
+              <div class="staff-glass p-3 p-md-4 h-100">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                  <h2 class="h5 fw-bold text-white mb-0">
+                    <i class="fa-solid fa-barcode text-info me-2"></i>步驟 2：掃描種子 QR / 手動輸入編碼
+                  </h2>
+                  <button type="button" id="btnToggleConfirmScanner" class="btn btn-sm btn-outline-info rounded-pill px-3 fw-bold interactive">
+                    <i class="fa-solid fa-camera me-1"></i>開啟相機連掃
+                  </button>
+                </div>
+
+                <div id="confirmQrReaderWrap" class="d-none mb-3">
+                  <div id="confirmQrReader" class="qr-reader-frame"></div>
+                  <div class="small text-info text-center mt-1">對準種子包標籤 QR Code 即可連續加入領取清單（若命中 2025-12 歷史備份將跳出確認視窗）</div>
+                </div>
+
+                <form id="confirmManualCodeForm" class="input-group mb-3">
+                  <input type="text" id="confirmManualCodeInput" class="form-control bg-dark text-white border-secondary font-mono" placeholder="輸入官方編碼 / 暫存碼 / 作物名稱 (例：SO-TM-...)">
+                  <button type="submit" id="btnConfirmAddCode" class="btn btn-info text-dark fw-bold px-4 interactive">
+                    <i class="fa-solid fa-plus me-1"></i>加入清單
+                  </button>
+                </form>
+
+                <div class="mb-2 d-flex justify-content-between align-items-center">
+                  <span class="small fw-bold text-light">本次暫時倉可挑選種子快捷選取：</span>
+                  <span class="small text-light opacity-75" id="confirmCatalogCountLabel">0 項</span>
+                </div>
+                <div id="confirmCatalogChips" class="d-flex flex-wrap gap-2" style="max-height: 240px; overflow-y: auto;"></div>
+              </div>
+            </div>
+
+            <div class="col-lg-6">
+              <div class="staff-glass p-3 p-md-4 h-100 d-flex flex-column">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                  <h2 class="h5 fw-bold text-white mb-0">
+                    <i class="fa-solid fa-basket-shopping text-warning me-2"></i>步驟 3：待確認領取清單
+                  </h2>
+                  <button type="button" id="btnClearConfirmCart" class="btn btn-sm btn-outline-secondary rounded-pill px-3">清空待確認</button>
+                </div>
+
+                <div id="confirmCartList" class="d-grid gap-2 mb-3 flex-grow-1" style="max-height: 280px; overflow-y: auto;">
+                  <div class="text-center text-light opacity-50 py-4 small">尚未加入任何種子包，請掃描 QR 或點選左側快捷標籤</div>
+                </div>
+
+                <div class="mb-3">
+                  <input type="text" id="confirmCheckoutNotes" class="form-control form-control-sm bg-dark text-white border-secondary" placeholder="核銷放行備註（選填）">
+                </div>
+
+                <div class="d-grid gap-2">
+                  <button type="button" id="btnConfirmFinalCheckout" class="btn btn-success py-3 fw-bold fs-6 rounded-pill interactive" disabled>
+                    <i class="fa-solid fa-circle-check me-2"></i>最終放行核銷並完成離場
+                  </button>
+                  <button type="button" id="btnConfirmPartialCheckout" class="btn btn-outline-info py-2 fw-bold rounded-pill interactive" disabled>
+                    <i class="fa-solid fa-check me-1"></i>先登記已選包數（保留剩餘額度可續挑）
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Exit Log Table -->
+          <div class="staff-glass p-3 p-md-4">
+            <h3 class="h6 fw-bold text-white mb-3"><i class="fa-solid fa-list-check text-success me-2"></i>今日現場核銷領取紀錄</h3>
+            <div class="table-responsive">
+              <table class="table table-sm staff-table align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th>時間</th>
+                    <th>領取人</th>
+                    <th>種子品名 &amp; 編碼</th>
+                    <th>包數</th>
+                    <th>放行憑證碼</th>
+                  </tr>
+                </thead>
+                <tbody id="confirmExitLogBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- =============================================================== -->
+        <!-- TAB 4: 暫時倉進出管理 & 活動後入庫                               -->
+        <!-- =============================================================== -->
+        <div class="tab-pane fade" id="tabPane-vault" role="tabpanel">
+          <!-- Vault 4 KPIs -->
+          <div class="row g-2 mb-3">
+            <div class="col-6 col-md-3">
+              <div class="kpi-tile">
+                <div class="small text-light opacity-75">總進倉包數 (IN)</div>
+                <div class="fs-3 fw-bold text-info font-mono" id="vaultKpiIn">0</div>
+              </div>
+            </div>
+            <div class="col-6 col-md-3">
+              <div class="kpi-tile">
+                <div class="small text-light opacity-75">已領出包數 (OUT)</div>
+                <div class="fs-3 fw-bold text-warning font-mono" id="vaultKpiOut">0</div>
+              </div>
+            </div>
+            <div class="col-6 col-md-3">
+              <div class="kpi-tile">
+                <div class="small text-light opacity-75">剩餘待盤點 (Pending)</div>
+                <div class="fs-3 fw-bold text-white font-mono" id="vaultKpiPending">0</div>
+              </div>
+            </div>
+            <div class="col-6 col-md-3">
+              <div class="kpi-tile">
+                <div class="small text-light opacity-75">已入庫 / 不合格退回</div>
+                <div class="fs-3 fw-bold text-success font-mono" id="vaultKpiArchived">0 / 0</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Vault Action Toolbar -->
+          <div class="staff-glass p-3 p-md-4 mb-4">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+              <h2 class="h5 fw-bold text-white mb-0">
+                <i class="fa-solid fa-warehouse text-info me-2"></i>本次交流會暫時倉進出總帳（進 / 出 / 剩）
+              </h2>
+              <div class="d-flex flex-wrap gap-2">
+                <button type="button" id="btnVaultOpenBackupModal" class="btn btn-sm btn-warning text-dark fw-bold rounded-pill px-3 interactive">
+                  <i class="fa-solid fa-clock-rotate-left me-1"></i>審閱確認匯入過去備份 (2025-12)
+                </button>
+                <button type="button" id="btnVaultScanCheck" class="btn btn-sm btn-outline-info fw-bold rounded-pill px-3 interactive">
+                  <i class="fa-solid fa-magnifying-glass-plus me-1"></i>掃碼查重 / 備份比對
+                </button>
+                <button type="button" id="btnVaultExportCsv" class="btn btn-sm btn-outline-light rounded-pill px-3">
+                  <i class="fa-solid fa-file-csv me-1"></i>匯出暫時倉 CSV
+                </button>
+                <button type="button" id="btnClaimsExportCsv" class="btn btn-sm btn-outline-light rounded-pill px-3">
+                  <i class="fa-solid fa-file-export me-1"></i>匯出領取 CSV
+                </button>
+                <button type="button" id="btnVaultClearTemp" class="btn btn-sm btn-outline-danger fw-bold rounded-pill px-3 interactive">
+                  <i class="fa-solid fa-broom me-1"></i>清空本次暫時倉
+                </button>
+              </div>
+            </div>
+
+            <!-- Search & Status Filter -->
+            <div class="row g-2 mb-3">
+              <div class="col-md-6">
+                <input type="text" id="vaultSearchInput" class="form-control form-control-sm bg-dark text-white border-secondary" placeholder="搜尋編碼、作物名稱、提供農友、縣市...">
+              </div>
+              <div class="col-md-3">
+                <select id="vaultStatusFilter" class="form-select form-select-sm bg-dark text-white border-secondary">
+                  <option value="all">全部狀態</option>
+                  <option value="pending_review">待活動後盤點</option>
+                  <option value="fully_exchanged">已全數領完</option>
+                  <option value="archived">已正式入庫 seeds</option>
+                  <option value="rejected">不合格退回</option>
+                </select>
+              </div>
+              <div class="col-md-3 text-md-end small text-light opacity-75 align-self-center" id="vaultFilterCount">共 0 筆</div>
+            </div>
+
+            <!-- High-Contrast Vault Table -->
+            <div class="table-responsive">
+              <table class="table table-hover staff-table align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th>官方 / 暫存編碼</th>
+                    <th>種子品名 &amp; 科屬</th>
+                    <th>提供農友 &amp; 地區</th>
+                    <th class="text-center">進 / 出 / 剩</th>
+                    <th>狀態</th>
+                    <th class="text-end">標籤 / 活動後入庫</th>
+                  </tr>
+                </thead>
+                <tbody id="vaultTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Vault Claims Log -->
+          <div class="staff-glass p-3 p-md-4">
+            <h3 class="h6 fw-bold text-white mb-3"><i class="fa-solid fa-receipt text-warning me-2"></i>暫時倉出庫領取流水帳</h3>
+            <div class="table-responsive">
+              <table class="table table-sm staff-table align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th>時間</th>
+                    <th>領取人</th>
+                    <th>編碼</th>
+                    <th>種子品名</th>
+                    <th>包數</th>
+                    <th>核銷人員</th>
+                  </tr>
+                </thead>
+                <tbody id="vaultClaimsTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- MODALS                                                                -->
+  <!-- ===================================================================== -->
+
+  <!-- Modal 1: 現場代客報到 / 集點卡註冊 -->
+  <div class="modal fade" id="staffWalkinModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content farm-modal-dialog">
+        <div class="farm-modal-header d-flex justify-content-between align-items-center">
+          <h5 class="modal-title fw-bold text-white"><i class="fa-solid fa-user-plus text-warning me-2"></i>現場代客報到 / 集點卡註冊</h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <form id="staffWalkinForm" class="farm-modal-body">
+          <input type="hidden" id="wProviderId" value="">
+          <div class="mb-3">
+            <label class="form-label small text-info fw-bold">入場身分類別</label>
+            <div class="btn-group w-100" role="group">
+              <input type="radio" class="btn-check" name="wEntryType" id="wTypeProvider" value="provider" checked>
+              <label class="btn btn-outline-success fw-bold" for="wTypeProvider">🌱 種子提供者 (1:1)</label>
+              <input type="radio" class="btn-check" name="wEntryType" id="wTypeStamp" value="stamp_card">
+              <label class="btn btn-outline-warning fw-bold" for="wTypeStamp">🎟️ 集點卡入場 (上限 5 點)</label>
+            </div>
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <label for="wName" class="form-label small text-light">姓名 *</label>
+              <input type="text" id="wName" class="form-control bg-dark text-white border-secondary" required>
+            </div>
+            <div class="col-6">
+              <label for="wPhone" class="form-label small text-light">聯絡電話</label>
+              <input type="tel" id="wPhone" class="form-control bg-dark text-white border-secondary" placeholder="09xx-xxx-xxx">
+            </div>
+            <div class="col-6">
+              <label for="wFarm" class="form-label small text-light">農場 / 單位</label>
+              <input type="text" id="wFarm" class="form-control bg-dark text-white border-secondary">
+            </div>
+            <div class="col-6">
+              <label for="wRegion" class="form-label small text-light">縣市 (無括號)</label>
+              <select id="wRegion" class="form-select bg-dark text-white border-secondary"></select>
+            </div>
+          </div>
+
+          <div id="wStampExtraWrap" class="row g-2 mb-2 d-none">
+            <div class="col-6">
+              <label for="wStampCode" class="form-label small text-warning">集點卡編號</label>
+              <input type="text" id="wStampCode" class="form-control bg-dark text-warning border-warning" placeholder="例：SC-2026-01">
+            </div>
+            <div class="col-6">
+              <label for="wStampPoints" class="form-label small text-warning">實體集點卡點數 (1~5)</label>
+              <input type="number" id="wStampPoints" min="1" max="5" value="3" class="form-control bg-dark text-warning fw-bold border-warning">
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label for="wQuota" class="form-label small text-info fw-bold" id="wQuotaLabel">現場核定可挑選包數（種子一換一，無上限）</label>
+            <input type="number" id="wQuota" min="0" max="500" value="3" class="form-control bg-dark text-info fw-bold border-info">
+          </div>
+
+          <div class="mb-3">
+            <label for="wNotes" class="form-label small text-light">備註</label>
+            <input type="text" id="wNotes" class="form-control bg-dark text-white border-secondary" placeholder="選填">
+          </div>
+
+          <button type="submit" class="btn btn-warning text-dark w-100 py-2.5 fw-bold rounded-pill interactive">
+            <i class="fa-solid fa-check-circle me-1"></i>完成現場報到並核發額度
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 2: 入場通行碼 QR 掃描器 -->
+  <div class="modal fade" id="staffPassScannerModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content farm-modal-dialog">
+        <div class="farm-modal-header d-flex justify-content-between align-items-center">
+          <h5 class="modal-title fw-bold text-white"><i class="fa-solid fa-qrcode text-info me-2"></i>掃描參加者入場通行碼</h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="farm-modal-body">
+          <div id="passScannerReader" class="qr-reader-frame mb-3"></div>
+          <form id="passManualLookupForm" class="input-group input-group-sm">
+            <input type="text" id="passManualInput" class="form-control bg-dark text-white border-secondary font-mono" placeholder="或直接輸入通行碼 / 姓名">
+            <button type="submit" class="btn btn-info text-dark fw-bold">帶入</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 3: 離場放行憑證 QR -->
+  <div class="modal fade" id="staffExitReceiptModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content farm-modal-dialog">
+        <div class="farm-modal-header d-flex justify-content-between align-items-center">
+          <h5 class="modal-title fw-bold text-white"><i class="fa-solid fa-circle-check text-success me-2"></i>核銷放行成功憑證</h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="farm-modal-body text-center">
+          <div id="exitReceiptQrBox" class="d-inline-block p-3 bg-white rounded-4 mb-3"></div>
+          <div class="fw-bold text-warning font-mono fs-5 mb-1" id="exitReceiptCodeText">—</div>
+          <div class="small text-light mb-3" id="exitReceiptMetaText">—</div>
+          <div id="exitReceiptItemsBox" class="text-start small p-3 rounded-3 mb-3" style="background: rgba(13,30,21,0.8); border: 1px solid rgba(255,255,255,0.12);"></div>
+          <button type="button" class="btn btn-success w-100 rounded-pill fw-bold" data-bs-dismiss="modal">完成並服務下一位</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 4: 審閱確認匯入過去備份 (2025-12) -->
+  <div class="modal fade" id="staffHistoricalBackupModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content farm-modal-dialog">
+        <div class="farm-modal-header d-flex justify-content-between align-items-center">
+          <h5 class="modal-title fw-bold text-white">
+            <i class="fa-solid fa-clock-rotate-left text-warning me-2"></i>審閱確認匯入 2025-12 歷史備份種子
+          </h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="farm-modal-body">
+          <div class="p-3 rounded-3 mb-3 small" style="background: rgba(255,161,0,0.1); border: 1px solid rgba(255,161,0,0.4);">
+            <strong class="text-warning">安全隔離機制：</strong>過去 2025-12 的備份紀錄不會自動進入本次暫時倉。您可以在此檢視、上傳備份檔案（JSON/CSV）、勾選並調整本次帶到現場的包數後，再手動確認匯入。
+          </div>
+
+          <div class="row g-2 mb-3 align-items-center">
+            <div class="col-md-5">
+              <input type="text" id="backupModalSearch" class="form-control form-control-sm bg-dark text-white border-secondary" placeholder="篩選備份作物名稱、編碼、原提供者...">
+            </div>
+            <div class="col-md-4">
+              <input type="file" id="backupModalFileInput" accept=".json,.csv,.tsv,.txt" class="form-control form-control-sm bg-dark text-white border-secondary" title="載入本機備份 JSON / CSV 至審閱區">
+            </div>
+            <div class="col-md-3 d-flex gap-1 justify-content-md-end">
+              <button type="button" id="btnBackupSelectAll" class="btn btn-sm btn-outline-info rounded-pill px-3">全選</button>
+              <button type="button" id="btnBackupSelectNone" class="btn btn-sm btn-outline-secondary rounded-pill px-3">全不選</button>
+            </div>
+          </div>
+
+          <div class="table-responsive" style="max-height: 380px;">
+            <table class="table table-sm staff-table align-middle mb-0">
+              <thead>
+                <tr>
+                  <th style="width: 38px;">選取</th>
+                  <th>備份編碼</th>
+                  <th>種子品名</th>
+                  <th>原提供農友</th>
+                  <th>地區</th>
+                  <th style="width: 110px;">本次匯入包數</th>
+                </tr>
+              </thead>
+              <tbody id="backupModalTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="farm-modal-footer d-flex justify-content-between align-items-center flex-wrap gap-2 p-3 border-top border-secondary border-opacity-25">
+          <span class="small text-info" id="backupModalSummary">已勾選 0 筆</span>
+          <div class="d-flex gap-2">
+            <button type="button" class="btn btn-outline-secondary rounded-pill px-3" data-bs-dismiss="modal">關閉</button>
+            <button type="button" id="btnConfirmImportBackups" class="btn btn-warning text-dark fw-bold rounded-pill px-4 interactive" disabled>
+              <i class="fa-solid fa-file-import me-1"></i>確認匯入已勾選項目至本次暫時倉
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 5: 掃碼查重 / 歷史備份比對 -->
+  <div class="modal fade" id="staffVaultDupCheckModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content farm-modal-dialog">
+        <div class="farm-modal-header d-flex justify-content-between align-items-center">
+          <h5 class="modal-title fw-bold text-white"><i class="fa-solid fa-magnifying-glass-plus text-info me-2"></i>掃碼查重與 2025-12 歷史備份比對</h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="farm-modal-body">
+          <div id="vaultDupQrReader" class="qr-reader-frame mb-3"></div>
+          <form id="vaultDupManualForm" class="input-group">
+            <input type="text" id="vaultDupManualInput" class="form-control bg-dark text-white border-secondary font-mono" placeholder="輸入種子編碼或作物名稱查詢重複／歷史備份">
+            <button type="submit" class="btn btn-info text-dark fw-bold px-3">比對</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 6: 100x60mm 熱感標籤預覽與列印 -->
+  <div class="modal fade" id="staffLabelPrintModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content farm-modal-dialog">
+        <div class="farm-modal-header d-flex justify-content-between align-items-center">
+          <h5 class="modal-title fw-bold text-white"><i class="fa-solid fa-tag text-warning me-2"></i>100×60mm 秀明標準種子標籤</h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="farm-modal-body">
+          <div id="thermalLabelPrintArea" class="thermal-label-preview mb-3">
+            <div class="d-flex justify-content-between align-items-start gap-2 h-100">
+              <div class="flex-grow-1" style="min-width: 0;">
+                <div style="font-size: 9pt; font-weight: 800; color: #1B4332; letter-spacing: 0.04em;">秀明自然農法種子銀行</div>
+                <div id="lblCropName" style="font-size: 15pt; font-weight: 900; line-height: 1.2; margin: 2px 0 4px; color: #000;">—</div>
+                <div id="lblOfficialCode" class="font-mono" style="font-size: 9.5pt; font-weight: 700; background: #1B4332; color: #fff; display: inline-block; padding: 1.5px 6px; border-radius: 3px; margin-bottom: 5px;">—</div>
+                <div style="font-size: 8.5pt; line-height: 1.45; color: #111;">
+                  <div><strong>科屬：</strong><span id="lblFamily">—</span> ｜ <strong>農法：</strong><span id="lblMethod">—</span></div>
+                  <div><strong>產地：</strong><span id="lblRegion">—</span> ｜ <strong>採收：</strong><span id="lblHarvest">—</span></div>
+                  <div><strong>世代：</strong>第 <span id="lblGen">1</span> 代 ｜ <strong>提供：</strong><span id="lblProvider">—</span></div>
+                </div>
+              </div>
+              <div class="text-center" style="width: 30mm; flex-shrink: 0;">
+                <div id="lblQrCanvas" class="d-inline-block"></div>
+                <div style="font-size: 7pt; color: #333; margin-top: 2px;">掃碼溯源</div>
+              </div>
+            </div>
+          </div>
+          <div class="d-flex gap-2">
+            <button type="button" id="btnPrintThermalLabel" class="btn btn-warning text-dark flex-grow-1 fw-bold rounded-pill interactive">
+              <i class="fa-solid fa-print me-1"></i>列印 100×60mm 標籤
+            </button>
+            <button type="button" class="btn btn-outline-secondary rounded-pill px-3" data-bs-dismiss="modal">關閉</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 7: 活動後盤點檢驗與正式入庫 (seeds) -->
+  <div class="modal fade" id="staffInspectArchiveModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content farm-modal-dialog">
+        <div class="farm-modal-header d-flex justify-content-between align-items-center">
+          <h5 class="modal-title fw-bold text-white"><i class="fa-solid fa-box-archive text-success me-2"></i>活動後盤點檢驗 &amp; 正式入庫 seeds</h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="farm-modal-body">
+          <input type="hidden" id="archItemId" value="">
+          <div class="p-2.5 px-3 rounded-3 mb-3 small" style="background: rgba(13,30,21,0.8); border: 1px solid rgba(255,255,255,0.12);" id="archItemSummary">—</div>
+
+          <div class="mb-3">
+            <label for="archOfficialCode" class="form-label small text-info fw-bold">正式入庫官方編碼（14~18 碼 NamingRule）*</label>
+            <input type="text" id="archOfficialCode" class="form-control bg-dark text-warning font-mono fw-bold border-info">
+            <div id="archCodeValidation" class="small mt-1"></div>
+          </div>
+
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <label for="archStorageLocation" class="form-label small text-light">入庫儲位 *</label>
+              <select id="archStorageLocation" class="form-select bg-dark text-white border-secondary"></select>
+            </div>
+            <div class="col-6">
+              <label for="archRemainingPkgs" class="form-label small text-light">實盤剩餘入庫包數</label>
+              <input type="number" id="archRemainingPkgs" min="0" max="500" class="form-control bg-dark text-info fw-bold border-secondary">
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label for="archInspectNotes" class="form-label small text-light">發芽/外觀檢驗備註</label>
+            <input type="text" id="archInspectNotes" class="form-control bg-dark text-white border-secondary" placeholder="例：乾燥度佳、無蟲蛀，已入冷藏櫃">
+          </div>
+
+          <div class="d-grid gap-2">
+            <button type="button" id="btnArchConfirmSeeds" class="btn btn-success py-2.5 fw-bold rounded-pill interactive">
+              <i class="fa-solid fa-check-double me-1"></i>核驗通過並正式入庫 seeds 典藏庫
+            </button>
+            <button type="button" id="btnArchRejectSeed" class="btn btn-outline-danger py-2 fw-bold rounded-pill interactive">
+              <i class="fa-solid fa-ban me-1"></i>標記不合格退回（不入庫）
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="/js/seed-taxonomy.js"></script>
+  <script src="/js/seed-exchange-core.js"></script>
+
+  <script>
+    (function () {
+      const Core = window.ShumeiSeedCore;
+      const Tax = window.ShumeiSeedTaxonomy;
+
+      // Global workspace state (never populated until staff auth succeeds)
+      let participantsCache = [];
+      let catalogCache = [];
+      let vaultCache = [];
+      let claimsCache = [];
+      let parsedBatchRows = [];
+      let backupModalItems = [];
+      let currentPartFilter = 'all';
+      let confirmCart = [];
+      let selectedConfirmParticipantId = '';
+      let aiWidgetMounted = false;
+      let passScannerTarget = 'checkin'; // 'checkin' | 'confirm'
+      let activePassScanner = null;
+      let activeConfirmScanner = null;
+      let activeVaultDupScanner = null;
+
+      // DOM refs
+      const gateEl = document.getElementById('staffLoginGate');
+      const workspaceEl = document.getElementById('staffCommandWorkspace');
+
+      // =====================================================================
+      // 1. Auth Gate & Workspace Lifecycle
+      // =====================================================================
+
+      function clearWorkspaceDomForPrivacy() {
+        participantsCache = [];
+        catalogCache = [];
+        vaultCache = [];
+        claimsCache = [];
+        confirmCart = [];
+        selectedConfirmParticipantId = '';
+        ['staffParticipantsList', 'providerRegistryResults', 'confirmCatalogChips', 'confirmCartList', 'confirmExitLogBody', 'vaultTableBody', 'vaultClaimsTableBody'].forEach(function (id) {
+          const el = document.getElementById(id);
+          if (el) el.innerHTML = '';
+        });
+      }
+
+      async function applyStaffAuthState(isStaff) {
+        if (!isStaff) {
+          await stopAllScanners();
+          clearWorkspaceDomForPrivacy();
+          workspaceEl.classList.add('d-none');
+          gateEl.classList.remove('d-none');
+          return;
+        }
+
+        gateEl.classList.add('d-none');
+        workspaceEl.classList.remove('d-none');
+
+        const modeBadge = document.getElementById('staffModeBadge');
+        if (Core.isLocalSandbox()) {
+          modeBadge.textContent = '本機沙盒工作人員模式（不寫入線上庫）';
+          modeBadge.className = 'badge rounded-pill bg-info bg-opacity-25 text-info border border-info border-opacity-50';
+        } else {
+          modeBadge.textContent = 'Firebase 雲端即時連線';
+          modeBadge.className = 'badge rounded-pill bg-success bg-opacity-25 text-success border border-success border-opacity-50';
+        }
+
+        if (!aiWidgetMounted) {
+          initStaticDropdowns();
+          Core.mountAiPhotoUploadWidget('staffAiPhotoWidget', {
+            asOfficialCode: true,
+            onSaved: function () {
+              refreshAllStaffViews();
+            }
+          });
+          aiWidgetMounted = true;
+        }
+
+        await refreshAllStaffViews();
+        activateTabFromQuery();
+      }
+
+      function activateTabFromQuery() {
+        const params = new URLSearchParams(window.location.search);
+        const target = params.get('tab') || (window.location.hash ? window.location.hash.replace('#', '') : '');
+        const valid = ['checkin', 'intake', 'confirm', 'vault'];
+        if (target && valid.indexOf(target) !== -1) {
+          switchStaffTab(target);
+        }
+      }
+
+      function switchStaffTab(tabKey) {
+        const btn = document.getElementById('tabBtn-' + tabKey);
+        if (btn) {
+          bootstrap.Tab.getOrCreateInstance(btn).show();
+        }
+      }
+
+      function initStaticDropdowns() {
+        if (!Tax) return;
+        Tax.renderRegionSelectWithOptgroups(document.getElementById('wRegion'), { includePlaceholder: false, selectedValue: 'TW03' });
+        Tax.renderFamilySelect(document.getElementById('mFamilySelect'), { selectedValue: 'SO' });
+        Tax.renderMethodSelect(document.getElementById('mMethodSelect'), { selectedValue: 'S' });
+        Tax.renderRegionSelectWithOptgroups(document.getElementById('mRegionSelect'), { includePlaceholder: false, selectedValue: 'TW03' });
+
+        const storageSel = document.getElementById('archStorageLocation');
+        if (storageSel && Array.isArray(Tax.STORAGE_LOCATIONS)) {
+          storageSel.innerHTML = Tax.STORAGE_LOCATIONS.map(function (st) {
+            return '<option value="' + Core.escapeHtml(st.code) + '">' + Core.escapeHtml(st.code + ' ' + st.name) + '</option>';
+          }).join('');
+        }
+        updateManualCodePreview();
+      }
+
+      async function stopAllScanners() {
+        if (activePassScanner) {
+          await Core.stopQrScanner(activePassScanner);
+          activePassScanner = null;
+        }
+        if (activeConfirmScanner) {
+          await Core.stopQrScanner(activeConfirmScanner);
+          activeConfirmScanner = null;
+          document.getElementById('confirmQrReaderWrap').classList.add('d-none');
+          document.getElementById('btnToggleConfirmScanner').innerHTML = '<i class="fa-solid fa-camera me-1"></i>開啟相機連掃';
+        }
+        if (activeVaultDupScanner) {
+          await Core.stopQrScanner(activeVaultDupScanner);
+          activeVaultDupScanner = null;
+        }
+      }
+
+      // =====================================================================
+      // 2. Central Data Sync & KPI Refresh
+      // =====================================================================
+
+      async function loadVaultAndClaims() {
+        let localVault = Core.readStorage(Core.STORAGE_KEYS.TEMP_VAULT, []);
+        let localClaims = Core.readStorage(Core.STORAGE_KEYS.SWAP_CLAIMS, []);
+
+        if (!Core.isLocalSandbox() && Core.db) {
+          try {
+            const [vSnap, cSnap] = await Promise.all([
+              Core.db.collection('seed_temp_vault').get(),
+              Core.db.collection('seed_swap_claims').get()
+            ]);
+            if (vSnap) {
+              const remoteVault = vSnap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+              localVault = remoteVault;
+              Core.writeStorage(Core.STORAGE_KEYS.TEMP_VAULT, remoteVault);
+            }
+            if (cSnap) {
+              const remoteClaims = cSnap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+              remoteClaims.sort(function (a, b) { return String(b.claimedAt || '').localeCompare(String(a.claimedAt || '')); });
+              localClaims = remoteClaims;
+              Core.writeStorage(Core.STORAGE_KEYS.SWAP_CLAIMS, remoteClaims);
+            }
+          } catch (err) {
+            console.warn('[Staff] Vault Firestore sync fallback:', err && err.message);
+          }
+        }
+
+        vaultCache = localVault;
+        claimsCache = localClaims;
+      }
+
+      async function refreshAllStaffViews() {
+        const isStaff = await Core.isStaffAuthenticated();
+        if (!isStaff) return;
+
+        const [parts, catalog] = await Promise.all([
+          Core.listParticipants(),
+          Core.fetchSeedCatalog(),
+          loadVaultAndClaims()
+        ]);
+        participantsCache = parts || [];
+        catalogCache = catalog || [];
+
+        // If vault is empty locally but catalog has current-session entries, mirror so vault matches catalog
+        if (vaultCache.length === 0 && catalogCache.length > 0) {
+          vaultCache = catalogCache.slice();
+        }
+
+        renderGlobalKpis();
+        renderParticipantsQueue();
+        renderConfirmParticipantOptions();
+        renderConfirmCatalogChips();
+        renderConfirmQuotaAndCart();
+        renderConfirmExitLog();
+        renderVaultTableAndKpis();
+        renderVaultClaimsLog();
+      }
+
+      function renderGlobalKpis() {
+        const totalP = participantsCache.length;
+        const activeP = participantsCache.filter(function (p) { return Core.getParticipantQuotaStats(p).canEnterSelection; }).length;
+        const pendingStampP = participantsCache.filter(function (p) { return p.entryType === 'stamp_card' && !p.stampCardVerified; }).length;
+        const pendingAnyP = participantsCache.filter(function (p) { return p.status === 'pending' || (p.entryType === 'stamp_card' && !p.stampCardVerified); }).length;
+        const completedP = participantsCache.filter(function (p) { return p.status === 'completed'; }).length;
+
+        const totalIn = vaultCache.reduce(function (s, i) { return s + (parseInt(i.packages, 10) || 0); }, 0);
+        const totalOut = vaultCache.reduce(function (s, i) { return s + (parseInt(i.claimedPackages, 10) || 0); }, 0);
+        const totalRem = vaultCache.reduce(function (s, i) {
+          const r = i.remainingPackages != null ? parseInt(i.remainingPackages, 10) : Math.max(0, (parseInt(i.packages, 10) || 0) - (parseInt(i.claimedPackages, 10) || 0));
+          return s + Math.max(0, r);
+        }, 0);
+        const totalClaimsQty = claimsCache.reduce(function (s, c) { return s + (parseInt(c.packagesClaimed || c.claimQuantity, 10) || 1); }, 0);
+
+        document.getElementById('kpiTotalParticipants').textContent = String(totalP);
+        document.getElementById('kpiActiveParticipants').textContent = '可入場 ' + activeP + ' 人';
+        document.getElementById('kpiPendingVerify').textContent = String(pendingAnyP);
+        document.getElementById('kpiPendingStamp').textContent = '集點卡待核 ' + pendingStampP + ' 人';
+        document.getElementById('kpiVaultSummary').textContent = totalIn + ' / ' + totalOut + ' / ' + totalRem;
+        document.getElementById('kpiVaultBatches').textContent = vaultCache.length > 0
+          ? ('共 ' + vaultCache.length + ' 批次在倉')
+          : '共 0 批次（新場次空倉）';
+        document.getElementById('kpiClaimedBags').textContent = String(totalClaimsQty);
+        document.getElementById('kpiCompletedExits').textContent = '已離場核銷 ' + completedP + ' 人';
+      }
+
+      // =====================================================================
+      // 3. TAB 1 — 報到與集點卡核額台
+      // =====================================================================
+
+      function renderParticipantsQueue(focusId) {
+        const wrap = document.getElementById('staffParticipantsList');
+        const query = (document.getElementById('staffPartSearch').value || '').trim().toLowerCase();
+
+        const filtered = participantsCache.filter(function (p) {
+          if (currentPartFilter === 'pending_stamp' && !(p.entryType === 'stamp_card' && !p.stampCardVerified)) return false;
+          if (currentPartFilter === 'pending' && p.status !== 'pending') return false;
+          if (currentPartFilter === 'active' && !Core.getParticipantQuotaStats(p).canEnterSelection) return false;
+          if (currentPartFilter === 'completed' && p.status !== 'completed') return false;
+          if (query) {
+            const hay = [p.name, p.phone, p.farm, p.regionName, p.stampCardCode, p.id].join(' ').toLowerCase();
+            if (hay.indexOf(query) === -1) return false;
+          }
+          return true;
+        });
+
+        if (filtered.length === 0) {
+          wrap.innerHTML =
+            '<div class="text-center py-5 text-light opacity-75">' +
+              '<i class="fa-solid fa-clipboard-list fs-2 mb-2 text-info"></i>' +
+              '<div>目前此篩選條件下尚無報到紀錄，可點擊上方「現場代客報到 / 集點卡註冊」或等待民眾自助手機報到。</div>' +
+            '</div>';
+          return;
+        }
+
+        wrap.innerHTML = filtered.map(function (p) {
+          const stats = Core.getParticipantQuotaStats(p);
+          const isStamp = p.entryType === 'stamp_card';
+          const pkgSummary = Core.getProviderCurrentPackages(p.name, p.uid);
+          const toneCls = stats.statusTone === 'success' ? 'bg-success' : (stats.statusTone === 'info' ? 'bg-info text-dark' : 'bg-warning text-dark');
+          const highlightCls = focusId && focusId === p.id ? ' highlight-focus' : '';
+
+          let actionHtml = '';
+          if (isStamp) {
+            const defaultPts = Math.min(Core.STAMP_CARD_MAX_POINTS, Math.max(1, p.stampPoints || p.quota || 3));
+            actionHtml =
+              '<div class="mt-3 pt-3 border-top border-secondary border-opacity-25">' +
+                '<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">' +
+                  '<span class="small text-warning fw-bold"><i class="fa-solid fa-ticket me-1"></i>集點卡核對（最高 5 點 = 最多 5 包）' +
+                    (p.stampCardCode ? ' ｜ 卡號：' + Core.escapeHtml(p.stampCardCode) : '') +
+                    (p.stampCardVerified ? ' <span class="badge bg-success ms-1">已核對</span>' : ' <span class="badge bg-warning text-dark ms-1">待核對</span>') +
+                  '</span>' +
+                  '<div class="btn-group btn-group-sm">' +
+                    [1, 2, 3, 5].map(function (n) {
+                      return '<button type="button" class="btn btn-outline-warning btn-stamp-quick" data-pid="' + Core.escapeHtml(p.id) + '" data-pts="' + n + '">' + n + ' 點</button>';
+                    }).join('') +
+                  '</div>' +
+                '</div>' +
+                '<div class="d-flex gap-2 flex-wrap align-items-center">' +
+                  '<input type="number" min="1" max="5" value="' + defaultPts + '" class="form-control form-control-sm bg-dark text-warning fw-bold border-warning part-stamp-input" data-pid="' + Core.escapeHtml(p.id) + '" style="width:92px;">' +
+                  '<button type="button" class="btn btn-sm btn-warning text-dark fw-bold rounded-pill px-3 interactive btn-grant-stamp" data-pid="' + Core.escapeHtml(p.id) + '">' +
+                    '<i class="fa-solid fa-stamp me-1"></i>核對集點卡設定額度 (≤5)' +
+                  '</button>' +
+                  '<button type="button" class="btn btn-sm btn-outline-info fw-bold rounded-pill px-3 ms-auto interactive btn-jump-confirm" data-pid="' + Core.escapeHtml(p.id) + '">' +
+                    '<i class="fa-solid fa-arrow-right-from-bracket me-1"></i>帶入離開確認放行台' +
+                  '</button>' +
+                '</div>' +
+              '</div>';
+          } else {
+            const autoPkgs = pkgSummary.totalPackages;
+            actionHtml =
+              '<div class="mt-3 pt-3 border-top border-secondary border-opacity-25">' +
+                '<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">' +
+                  '<span class="small text-success fw-bold"><i class="fa-solid fa-seedling me-1"></i>種子一換一（已登錄 ' + pkgSummary.batchCount + ' 批次，共 ' + autoPkgs + ' 包）</span>' +
+                  (autoPkgs > 0
+                    ? '<button type="button" class="btn btn-sm btn-success fw-bold rounded-pill px-3 interactive btn-grant-1to1" data-pid="' + Core.escapeHtml(p.id) + '" data-pkgs="' + autoPkgs + '">依 1:1 核定 ' + autoPkgs + ' 包</button>'
+                    : '') +
+                '</div>' +
+                '<div class="d-flex gap-2 flex-wrap align-items-center">' +
+                  '<input type="number" min="1" max="500" value="' + Math.max(1, autoPkgs || 5) + '" class="form-control form-control-sm bg-dark text-info fw-bold border-info part-prov-input" data-pid="' + Core.escapeHtml(p.id) + '" style="width:92px;">' +
+                  '<button type="button" class="btn btn-sm btn-outline-success fw-bold rounded-pill px-3 interactive btn-add-prov-quota" data-pid="' + Core.escapeHtml(p.id) + '">+ 增加額度</button>' +
+                  '<button type="button" class="btn btn-sm btn-outline-light fw-bold rounded-pill px-3 interactive btn-set-prov-quota" data-pid="' + Core.escapeHtml(p.id) + '">設為總額</button>' +
+                  '<button type="button" class="btn btn-sm btn-outline-info fw-bold rounded-pill px-3 ms-auto interactive btn-jump-confirm" data-pid="' + Core.escapeHtml(p.id) + '">' +
+                    '<i class="fa-solid fa-arrow-right-from-bracket me-1"></i>帶入離開確認放行台' +
+                  '</button>' +
+                '</div>' +
+              '</div>';
+          }
+
+          return (
+            '<div class="participant-card' + highlightCls + '" data-part-id="' + Core.escapeHtml(p.id) + '">' +
+              '<div class="d-flex justify-content-between align-items-start flex-wrap gap-2">' +
+                '<div>' +
+                  '<div class="d-flex align-items-center gap-2 flex-wrap">' +
+                    '<strong class="fs-5 text-white">' + Core.escapeHtml(p.name) + '</strong>' +
+                    '<span class="badge ' + (isStamp ? 'bg-warning text-dark' : 'bg-success') + '">' + (isStamp ? '🎟️ 集點卡 (上限5)' : '🌱 種子提供者 (1:1)') + '</span>' +
+                    '<span class="badge ' + toneCls + '">' + Core.escapeHtml(stats.statusLabel) + '</span>' +
+                  '</div>' +
+                  '<div class="small text-light opacity-75 mt-1">' +
+                    (p.phone ? '<i class="fa-solid fa-phone me-1"></i>' + Core.escapeHtml(p.phone) + ' ｜ ' : '') +
+                    (p.farm ? Core.escapeHtml(p.farm) + ' ｜ ' : '') +
+                    Core.escapeHtml(Core.getRegionText(p.regionCode, false)) +
+                  '</div>' +
+                '</div>' +
+                '<div class="text-end">' +
+                  '<div class="small text-light opacity-75">總額 / 已領 / 剩餘</div>' +
+                  '<div class="fs-5 fw-bold font-mono">' +
+                    '<span class="text-white">' + stats.totalQuota + '</span> / ' +
+                    '<span class="text-warning">' + stats.usedQuota + '</span> / ' +
+                    '<span class="text-info">' + stats.remainingQuota + ' 包</span>' +
+                  '</div>' +
+                '</div>' +
+              '</div>' +
+              actionHtml +
+            '</div>'
+          );
+        }).join('');
+
+        // Bind card actions
+        wrap.querySelectorAll('.btn-stamp-quick').forEach(function (btn) {
+          btn.onclick = function () {
+            const pid = this.dataset.pid;
+            const pts = Number(this.dataset.pts);
+            const inp = wrap.querySelector('.part-stamp-input[data-pid="' + pid + '"]');
+            if (inp) inp.value = String(pts);
+          };
+        });
+
+        wrap.querySelectorAll('.btn-grant-stamp').forEach(function (btn) {
+          btn.onclick = async function () {
+            const pid = this.dataset.pid;
+            const inp = wrap.querySelector('.part-stamp-input[data-pid="' + pid + '"]');
+            const pts = parseInt(inp && inp.value, 10) || 0;
+            if (pts < 1 || pts > Core.STAMP_CARD_MAX_POINTS) {
+              Core.showToast('集點卡最高 5 點（最多換 5 包），請輸入 1~5 點！', 'danger');
+              return;
+            }
+            const res = await Core.grantParticipantQuota({
+              participantId: pid,
+              setQuota: pts,
+              verifyStampCard: true,
+              stampPoints: pts,
+              reason: '工作人員核對實體集點卡 (' + pts + ' 點)'
+            });
+            if (res.ok) {
+              Core.showToast('已核對集點卡並核定額度 ' + pts + ' 包！', 'success');
+              await refreshAllStaffViews();
+            } else {
+              Core.showToast(res.error || '核額失敗', 'danger');
+            }
+          };
+        });
+
+        wrap.querySelectorAll('.btn-grant-1to1').forEach(function (btn) {
+          btn.onclick = async function () {
+            const pid = this.dataset.pid;
+            const pkgs = parseInt(this.dataset.pkgs, 10) || 0;
+            const res = await Core.grantParticipantQuota({
+              participantId: pid,
+              setQuota: pkgs,
+              reason: '種子一換一自動核定 (' + pkgs + ' 包)'
+            });
+            if (res.ok) {
+              Core.showToast('已依種子一換一規則核定 ' + pkgs + ' 包額度！', 'success');
+              await refreshAllStaffViews();
+            } else {
+              Core.showToast(res.error || '核額失敗', 'danger');
+            }
+          };
+        });
+
+        wrap.querySelectorAll('.btn-add-prov-quota').forEach(function (btn) {
+          btn.onclick = async function () {
+            const pid = this.dataset.pid;
+            const inp = wrap.querySelector('.part-prov-input[data-pid="' + pid + '"]');
+            const delta = parseInt(inp && inp.value, 10) || 0;
+            if (delta < 1) {
+              Core.showToast('請輸入大於 0 的包數', 'warning');
+              return;
+            }
+            const res = await Core.grantParticipantQuota({
+              participantId: pid,
+              addQuota: delta,
+              reason: '前台工作人員加發種子一換一額度 (+' + delta + ' 包)'
+            });
+            if (res.ok) {
+              Core.showToast('已增加 ' + delta + ' 包額度！', 'success');
+              await refreshAllStaffViews();
+            } else {
+              Core.showToast(res.error || '核額失敗', 'danger');
+            }
+          };
+        });
+
+        wrap.querySelectorAll('.btn-set-prov-quota').forEach(function (btn) {
+          btn.onclick = async function () {
+            const pid = this.dataset.pid;
+            const inp = wrap.querySelector('.part-prov-input[data-pid="' + pid + '"]');
+            const val = parseInt(inp && inp.value, 10);
+            if (isNaN(val) || val < 0) {
+              Core.showToast('請輸入有效的額度數值', 'warning');
+              return;
+            }
+            const res = await Core.grantParticipantQuota({
+              participantId: pid,
+              setQuota: val,
+              reason: '前台工作人員設定總額度為 ' + val + ' 包'
+            });
+            if (res.ok) {
+              Core.showToast('已更新總額度為 ' + val + ' 包！', 'success');
+              await refreshAllStaffViews();
+            } else {
+              Core.showToast(res.error || '核額失敗', 'danger');
+            }
+          };
+        });
+
+        wrap.querySelectorAll('.btn-jump-confirm').forEach(function (btn) {
+          btn.onclick = function () {
+            selectedConfirmParticipantId = this.dataset.pid;
+            confirmCart = [];
+            renderConfirmParticipantOptions();
+            renderConfirmQuotaAndCart();
+            switchStaffTab('confirm');
+            Core.showToast('已帶入離場確認放行台，請開始掃描領取種子！', 'info');
+          };
+        });
+      }
+
+      // Provider registry search (2,283 official records)
+      async function runProviderRegistrySearch(e) {
+        if (e) e.preventDefault();
+        const q = document.getElementById('providerRegistrySearchInput').value.trim();
+        const out = document.getElementById('providerRegistryResults');
+        out.innerHTML = '<div class="small text-info text-center py-3"><span class="spinner-border spinner-border-sm me-1"></span>查詢中...</div>';
+        const list = await Core.searchProvidersStaff(q);
+        if (!list || list.length === 0) {
+          out.innerHTML = '<div class="small text-light opacity-50 text-center py-3">查無符合「' + Core.escapeHtml(q) + '」的農友紀錄</div>';
+          return;
+        }
+        out.innerHTML = list.map(function (prov, idx) {
+          return (
+            '<div class="p-2.5 rounded-3" style="background: rgba(13,30,21,0.82); border: 1px solid rgba(255,255,255,0.12);">' +
+              '<div class="d-flex justify-content-between align-items-center gap-2">' +
+                '<div>' +
+                  '<strong class="text-white">' + Core.escapeHtml(prov.name) + '</strong>' +
+                  '<div class="small text-light opacity-75">' +
+                    (prov.farm ? Core.escapeHtml(prov.farm) + ' ｜ ' : '') +
+                    Core.escapeHtml(Core.getRegionText(prov.regionCode || 'TW03', false)) +
+                    (prov.phone ? ' ｜ ' + Core.escapeHtml(prov.phone) : '') +
+                  '</div>' +
+                '</div>' +
+                '<button type="button" class="btn btn-sm btn-outline-warning rounded-pill px-2 py-1 btn-prefill-walkin" data-idx="' + idx + '">帶入報到</button>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+
+        out.querySelectorAll('.btn-prefill-walkin').forEach(function (btn) {
+          btn.onclick = function () {
+            const p = list[Number(this.dataset.idx)];
+            if (!p) return;
+            openWalkinModalPrefilled(p);
+          };
+        });
+      }
+
+      function openWalkinModalPrefilled(prov) {
+        const form = document.getElementById('staffWalkinForm');
+        form.reset();
+        document.getElementById('wTypeProvider').checked = true;
+        syncWalkinEntryTypeUi();
+        if (prov) {
+          document.getElementById('wProviderId').value = prov.id || '';
+          document.getElementById('wName').value = prov.name || '';
+          document.getElementById('wPhone').value = prov.phone || '';
+          document.getElementById('wFarm').value = prov.farm || '';
+          if (prov.regionCode) document.getElementById('wRegion').value = prov.regionCode;
+        } else {
+          document.getElementById('wProviderId').value = '';
+        }
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('staffWalkinModal')).show();
+      }
+
+      function syncWalkinEntryTypeUi() {
+        const isStamp = document.getElementById('wTypeStamp').checked;
+        const extra = document.getElementById('wStampExtraWrap');
+        const qInput = document.getElementById('wQuota');
+        const qLabel = document.getElementById('wQuotaLabel');
+        if (isStamp) {
+          extra.classList.remove('d-none');
+          qInput.max = String(Core.STAMP_CARD_MAX_POINTS);
+          if (parseInt(qInput.value, 10) > Core.STAMP_CARD_MAX_POINTS) qInput.value = String(Core.STAMP_CARD_MAX_POINTS);
+          qLabel.textContent = '現場核定可挑選包數（集點卡上限 5 點 = 最多 5 包）';
+        } else {
+          extra.classList.add('d-none');
+          qInput.max = '500';
+          qLabel.textContent = '現場核定可挑選包數（種子一換一，帶幾包換幾包，無上限）';
+        }
+      }
+
+      // =====================================================================
+      // 4. TAB 2 — Batch Upload & Manual Intake Fallback
+      // =====================================================================
+
+      function updateManualCodePreview() {
+        if (!Tax) return;
+        const crop = (document.getElementById('mCropName').value || '').trim();
+        const fam = document.getElementById('mFamilySelect').value || 'ZZ';
+        const vcInput = document.getElementById('mVarCode');
+        const vc = (vcInput.value || '').trim().toUpperCase() || Tax.deriveVarietyCode(crop, fam);
+        const meth = document.getElementById('mMethodSelect').value || 'S';
+        const reg = document.getElementById('mRegionSelect').value || 'TW03';
+        const date = document.getElementById('mHarvestDate').value || '2026-05';
+        const code = Tax.generateOfficialCode({
+          familyCode: fam,
+          varietyCode: vc,
+          varietyName: crop,
+          methodCode: meth,
+          regionCode: reg,
+          harvestDate: date,
+          seq: vaultCache.length + 1,
+          isTemp: false
+        });
+        document.getElementById('mCodePreview').textContent = code;
+      }
+
+      function renderBatchPreview(rows) {
+        parsedBatchRows = rows || [];
+        const wrap = document.getElementById('staffBatchPreviewWrap');
+        const body = document.getElementById('staffBatchPreviewBody');
+        const info = document.getElementById('staffBatchParseInfo');
+        const commitBtn = document.getElementById('btnStaffCommitBatch');
+
+        if (parsedBatchRows.length === 0) {
+          wrap.classList.add('d-none');
+          commitBtn.disabled = true;
+          info.textContent = '尚未解析批次資料';
+          return;
+        }
+
+        const totalPkgs = parsedBatchRows.reduce(function (s, r) { return s + (parseInt(r.packages, 10) || 1); }, 0);
+        info.innerHTML = '已解析 <strong class="text-warning">' + parsedBatchRows.length + '</strong> 筆種子（共 <strong class="text-info">' + totalPkgs + ' 包</strong>），全部通過官方 14~18 碼編碼檢核';
+        commitBtn.disabled = false;
+        wrap.classList.remove('d-none');
+
+        body.innerHTML = parsedBatchRows.map(function (r, idx) {
+          return (
+            '<tr>' +
+              '<td class="font-mono">' + (idx + 1) + '</td>' +
+              '<td><strong class="text-white">' + Core.escapeHtml(r.seedName) + '</strong>' + (r.variety ? '<div class="small text-light opacity-75">' + Core.escapeHtml(r.variety) + '</div>' : '') + '</td>' +
+              '<td class="small">' + Core.escapeHtml(r.familyName || r.familyCode) + ' ｜ ' + Core.escapeHtml(r.methodName || r.methodCode) + '</td>' +
+              '<td class="small">' + Core.escapeHtml(r.regionName || Core.getRegionText(r.regionCode, false)) + '</td>' +
+              '<td class="font-mono text-info fw-bold">' + r.packages + ' 包</td>' +
+              '<td class="small">' + Core.escapeHtml(r.providerName) + '</td>' +
+              '<td><code class="text-warning fw-bold">' + Core.escapeHtml(r.seedCode) + '</code></td>' +
+            '</tr>'
+          );
+        }).join('');
+      }
+
+      // =====================================================================
+      // 5. TAB 3 — 離開掃碼確認放行台
+      // =====================================================================
+
+      function renderConfirmParticipantOptions() {
+        const sel = document.getElementById('confirmParticipantSelect');
+        const prev = selectedConfirmParticipantId || sel.value;
+        sel.innerHTML = '<option value="">-- 請選擇已報到人員 --</option>' +
+          participantsCache.map(function (p) {
+            const st = Core.getParticipantQuotaStats(p);
+            const label = p.name + '（' + (p.entryType === 'stamp_card' ? '集點卡' : '提供者') + ' ｜ 剩 ' + st.remainingQuota + ' / ' + st.totalQuota + ' 包 ｜ ' + st.statusLabel + '）';
+            return '<option value="' + Core.escapeHtml(p.id) + '">' + Core.escapeHtml(label) + '</option>';
+          }).join('');
+        if (prev && participantsCache.some(function (p) { return p.id === prev; })) {
+          sel.value = prev;
+          selectedConfirmParticipantId = prev;
+        }
+      }
+
+      function getSelectedConfirmParticipant() {
+        return participantsCache.find(function (p) { return p.id === selectedConfirmParticipantId; }) || null;
+      }
+
+      function renderConfirmQuotaAndCart() {
+        const p = getSelectedConfirmParticipant();
+        const metaEl = document.getElementById('confirmParticipantMeta');
+        const alertEl = document.getElementById('confirmOverQuotaAlert');
+        const alertText = document.getElementById('confirmOverQuotaText');
+        const afterBox = document.getElementById('confirmQuotaAfterBox');
+        const btnFinal = document.getElementById('btnConfirmFinalCheckout');
+        const btnPartial = document.getElementById('btnConfirmPartialCheckout');
+        const cartEl = document.getElementById('confirmCartList');
+
+        const pendingQty = confirmCart.reduce(function (s, it) { return s + (parseInt(it.quantity, 10) || 1); }, 0);
+
+        if (!p) {
+          metaEl.textContent = '請先選擇或掃描即將離場核銷的參加者。';
+          document.getElementById('confirmQuotaTotal').textContent = '0';
+          document.getElementById('confirmQuotaUsed').textContent = '0';
+          document.getElementById('confirmQuotaPending').textContent = String(pendingQty);
+          document.getElementById('confirmQuotaAfter').textContent = '0';
+          alertEl.classList.add('d-none');
+          btnFinal.disabled = true;
+          btnPartial.disabled = true;
+        } else {
+          const st = Core.getParticipantQuotaStats(p);
+          const after = st.remainingQuota - pendingQty;
+          metaEl.innerHTML =
+            '目前核銷對象：<strong class="text-white">' + Core.escapeHtml(p.name) + '</strong>' +
+            '（' + (p.entryType === 'stamp_card' ? '集點卡入場' : '種子提供者') + ' ｜ ' + Core.escapeHtml(Core.getRegionText(p.regionCode, false)) + ' ｜ 狀態：<span class="text-info">' + Core.escapeHtml(st.statusLabel) + '</span>）';
+          document.getElementById('confirmQuotaTotal').textContent = String(st.totalQuota);
+          document.getElementById('confirmQuotaUsed').textContent = String(st.usedQuota);
+          document.getElementById('confirmQuotaPending').textContent = String(pendingQty);
+          document.getElementById('confirmQuotaAfter').textContent = String(after);
+
+          const isOver = after < 0;
+          const noQuota = st.totalQuota <= 0 || st.remainingQuota <= 0;
+          if (isOver) {
+            alertEl.classList.remove('d-none');
+            alertText.textContent = '超額攔截！目前剩餘額度 ' + st.remainingQuota + ' 包，待確認清單共 ' + pendingQty + ' 包（超出 ' + Math.abs(after) + ' 包），已鎖定放行鈕！';
+            afterBox.style.borderColor = '#ff4d6d';
+            document.getElementById('confirmQuotaAfter').className = 'fs-3 fw-bold text-danger font-mono';
+          } else if (noQuota) {
+            alertEl.classList.remove('d-none');
+            alertText.textContent = '此參加者目前剩餘額度為 0 包（尚未核發額度或額度已用畢），無法核銷放行。';
+            afterBox.style.borderColor = '#FFA100';
+            document.getElementById('confirmQuotaAfter').className = 'fs-3 fw-bold text-warning font-mono';
+          } else {
+            alertEl.classList.add('d-none');
+            afterBox.style.borderColor = 'rgba(0,243,255,0.45)';
+            document.getElementById('confirmQuotaAfter').className = 'fs-3 fw-bold text-info font-mono';
+          }
+
+          const canSubmit = !isOver && !noQuota && confirmCart.length > 0;
+          btnFinal.disabled = !canSubmit;
+          btnPartial.disabled = !canSubmit;
+        }
+
+        if (confirmCart.length === 0) {
+          cartEl.innerHTML = '<div class="text-center text-light opacity-50 py-4 small">尚未加入任何種子包，請掃描 QR 或點選左側快捷標籤</div>';
+          return;
+        }
+
+        cartEl.innerHTML = confirmCart.map(function (it, idx) {
+          return (
+            '<div class="p-2.5 px-3 rounded-3 d-flex justify-content-between align-items-center gap-2" style="background: rgba(13,30,21,0.85); border: 1px solid rgba(0,243,255,0.3);">' +
+              '<div style="min-width:0;">' +
+                '<div class="fw-bold text-white text-truncate">' + Core.escapeHtml(it.seedName) + '</div>' +
+                '<div class="small font-mono text-warning">' + Core.escapeHtml(it.seedCode) + ' <span class="text-light opacity-75">｜ ' + Core.escapeHtml(it.provider || '—') + '</span></div>' +
+              '</div>' +
+              '<div class="d-flex align-items-center gap-1">' +
+                '<button type="button" class="btn btn-sm btn-outline-light px-2 cart-dec" data-idx="' + idx + '">-</button>' +
+                '<span class="px-2 fw-bold font-mono text-info">' + it.quantity + '</span>' +
+                '<button type="button" class="btn btn-sm btn-outline-light px-2 cart-inc" data-idx="' + idx + '">+</button>' +
+                '<button type="button" class="btn btn-sm btn-outline-danger px-2 ms-1 cart-del" data-idx="' + idx + '"><i class="fa-solid fa-xmark"></i></button>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+
+        cartEl.querySelectorAll('.cart-dec').forEach(function (b) {
+          b.onclick = function () {
+            const idx = Number(this.dataset.idx);
+            if (confirmCart[idx].quantity > 1) {
+              confirmCart[idx].quantity -= 1;
+            } else {
+              confirmCart.splice(idx, 1);
+            }
+            renderConfirmQuotaAndCart();
+          };
+        });
+        cartEl.querySelectorAll('.cart-inc').forEach(function (b) {
+          b.onclick = function () {
+            const idx = Number(this.dataset.idx);
+            const maxRem = confirmCart[idx].maxAvailable || 99;
+            if (confirmCart[idx].quantity >= maxRem) {
+              Core.showToast('已達該批種子目前剩餘庫存上限 (' + maxRem + ' 包)', 'warning');
+              return;
+            }
+            confirmCart[idx].quantity += 1;
+            renderConfirmQuotaAndCart();
+          };
+        });
+        cartEl.querySelectorAll('.cart-del').forEach(function (b) {
+          b.onclick = function () {
+            confirmCart.splice(Number(this.dataset.idx), 1);
+            renderConfirmQuotaAndCart();
+          };
+        });
+      }
+
+      function renderConfirmCatalogChips() {
+        const wrap = document.getElementById('confirmCatalogChips');
+        const countEl = document.getElementById('confirmCatalogCountLabel');
+        const available = catalogCache.filter(function (item) {
+          const rem = item.remainingPackages != null ? parseInt(item.remainingPackages, 10) : (parseInt(item.packages, 10) || 0);
+          return rem > 0 && item.status !== 'rejected';
+        });
+        countEl.textContent = available.length + ' 項可選';
+
+        if (available.length === 0) {
+          wrap.innerHTML =
+            '<div class="w-100 p-3 rounded-3 small text-light opacity-75 text-center" style="background: rgba(13,30,21,0.65); border: 1px dashed rgba(255,255,255,0.2);">' +
+              '本次暫時倉目前為空倉（0 項）。請先至「AI 拍照登錄 & 批次上傳」或「暫時倉管理 → 審閱匯入過去備份」加入本次種子。' +
+            '</div>';
+          return;
+        }
+
+        wrap.innerHTML = available.map(function (item) {
+          const code = item.seedCode || item.tempCode || item.id;
+          const rem = item.remainingPackages != null ? item.remainingPackages : item.packages;
+          return (
+            '<button type="button" class="catalog-chip interactive btn-chip-add" data-code="' + Core.escapeHtml(code) + '">' +
+              '<strong>' + Core.escapeHtml(item.seedName || item.cropName) + '</strong> ' +
+              '<span class="text-warning font-mono">' + Core.escapeHtml(code) + '</span> ' +
+              '<span class="badge bg-info text-dark ms-1">剩 ' + rem + '</span>' +
+            '</button>'
+          );
+        }).join('');
+
+        wrap.querySelectorAll('.btn-chip-add').forEach(function (btn) {
+          btn.onclick = function () {
+            addSeedByCodeToConfirmCart(this.dataset.code);
+          };
+        });
+      }
+
+      function pushSeedItemToCart(seedItem) {
+        const code = seedItem.seedCode || seedItem.tempCode || seedItem.id;
+        const rem = seedItem.remainingPackages != null ? parseInt(seedItem.remainingPackages, 10) : (parseInt(seedItem.packages, 10) || 1);
+        if (rem <= 0) {
+          Core.showToast('「' + (seedItem.seedName || code) + '」目前剩餘庫存為 0 包', 'warning');
+          return;
+        }
+        const existing = confirmCart.find(function (c) { return c.seedCode === code; });
+        if (existing) {
+          if (existing.quantity >= rem) {
+            Core.showToast('已達該批種子剩餘庫存上限 (' + rem + ' 包)', 'warning');
+            return;
+          }
+          existing.quantity += 1;
+        } else {
+          confirmCart.push({
+            id: seedItem.id || code,
+            seedCode: code,
+            seedName: seedItem.seedName || seedItem.cropName || code,
+            provider: seedItem.providerName || seedItem.provider || seedItem.providerAlias || '',
+            quantity: 1,
+            maxAvailable: rem
+          });
+        }
+        renderConfirmQuotaAndCart();
+        Core.showToast('已加入「' + (seedItem.seedName || code) + '」至待確認清單', 'success', 2000);
+      }
+
+      async function addSeedByCodeToConfirmCart(rawCode) {
+        const clean = String(rawCode || '').trim();
+        if (!clean) return;
+
+        const res = await Core.lookupSeedByCode(clean);
+        if (!res.found) {
+          Core.showToast('查無編碼或品名「' + clean + '」，請確認是否已入暫時倉。', 'warning');
+          return;
+        }
+
+        // 若掃描命中 2025-12 歷史備份且尚未在本次暫時倉，跳出確認匯入視窗！
+        if (res.source === 'historical_backup' && res.item) {
+          const decision = await Core.promptDuplicateOrBackupConfirmModal({
+            currentMatches: [],
+            historicalMatches: [Object.assign({}, res.item, { matchReason: '掃描命中 2025-12 備份編碼' })],
+            allowUseExisting: false,
+            allowCreateNew: false
+          });
+          if (decision.action === 'import_backup' && decision.item) {
+            const imp = await Core.importConfirmedBackupItems([Object.assign({}, decision.item, { importPackages: decision.packages })], { asOfficialCode: true });
+            if (imp.ok) {
+              Core.showToast('已確認從 2025-12 備份匯入本次暫時倉並加入領取清單！', 'success');
+              await refreshAllStaffViews();
+              const newlyAdded = catalogCache.find(function (c) {
+                return c.seedCode === decision.item.seedCode || c.seedName === decision.item.seedName;
+              });
+              if (newlyAdded) pushSeedItemToCart(newlyAdded);
+            }
+          }
+          return;
+        }
+
+        pushSeedItemToCart(res.item);
+      }
+
+      async function executeConfirmCheckout(finalizeExit) {
+        const p = getSelectedConfirmParticipant();
+        if (!p || confirmCart.length === 0) return;
+
+        const notes = document.getElementById('confirmCheckoutNotes').value.trim();
+        const res = await Core.confirmSeedClaims({
+          participantId: p.id,
+          items: confirmCart,
+          finalizeExit: Boolean(finalizeExit),
+          notes: notes,
+          confirmedBy: '工作人員總控台'
+        });
+
+        if (!res.ok) {
+          Core.showToast(res.error || '核銷失敗', 'danger');
+          return;
+        }
+
+        // Show exit receipt QR modal
+        document.getElementById('exitReceiptCodeText').textContent = res.receiptCode;
+        document.getElementById('exitReceiptMetaText').textContent =
+          p.name + ' ｜ 本次核銷 ' + res.totalClaimedNow + ' 包 ｜ 核銷後剩餘額度 ' + res.remainingQuota + ' 包';
+        document.getElementById('exitReceiptItemsBox').innerHTML = confirmCart.map(function (it) {
+          return '<div class="d-flex justify-content-between py-1 border-bottom border-secondary border-opacity-25"><span>' + Core.escapeHtml(it.seedName) + ' <code class="text-warning">' + Core.escapeHtml(it.seedCode) + '</code></span><strong class="text-info">× ' + it.quantity + ' 包</strong></div>';
+        }).join('');
+        Core.renderQrCode(document.getElementById('exitReceiptQrBox'), 'SHUMEI-EXIT|' + res.receiptCode + '|' + p.name + '|' + res.totalClaimedNow, 170);
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('staffExitReceiptModal')).show();
+
+        confirmCart = [];
+        document.getElementById('confirmCheckoutNotes').value = '';
+        await refreshAllStaffViews();
+        Core.showToast(finalizeExit ? '已完成最終放行核銷！' : '已登記本次領取包數！', 'success');
+      }
+
+      function renderConfirmExitLog() {
+        const tbody = document.getElementById('confirmExitLogBody');
+        if (claimsCache.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" class="text-center text-light opacity-50 py-3">今日尚無核銷放行紀錄</td></tr>';
+          return;
+        }
+        tbody.innerHTML = claimsCache.slice(0, 30).map(function (c) {
+          return (
+            '<tr>' +
+              '<td class="small font-mono">' + Core.escapeHtml(Core.formatDateTime(c.claimedAt || c.createdAt)) + '</td>' +
+              '<td class="fw-bold text-white">' + Core.escapeHtml(c.claimantName || '—') + '</td>' +
+              '<td>' + Core.escapeHtml(c.seedName || '—') + ' <code class="text-warning ms-1">' + Core.escapeHtml(c.seedCode || c.tempId || '') + '</code></td>' +
+              '<td class="font-mono text-info fw-bold">' + (c.packagesClaimed || c.claimQuantity || 1) + ' 包</td>' +
+              '<td class="small font-mono text-success">' + Core.escapeHtml(c.receiptCode || c.transactionId || '—') + '</td>' +
+            '</tr>'
+          );
+        }).join('');
+      }
+
+      // =====================================================================
+      // 6. TAB 4 — 暫時倉進出管理 & 活動後入庫
+      // =====================================================================
+
+      function getVaultStatusBadge(status) {
+        const map = {
+          pending_review: { text: '待活動後盤點', cls: 'bg-warning text-dark' },
+          fully_exchanged: { text: '已全數領完', cls: 'bg-info text-dark' },
+          archived: { text: '已正式入庫 seeds', cls: 'bg-success' },
+          rejected: { text: '不合格退回', cls: 'bg-danger' }
+        };
+        const st = map[status] || map.pending_review;
+        return '<span class="badge ' + st.cls + '">' + st.text + '</span>';
+      }
+
+      function renderVaultTableAndKpis() {
+        const totalIn = vaultCache.reduce(function (s, i) { return s + (parseInt(i.packages, 10) || 0); }, 0);
+        const totalOut = vaultCache.reduce(function (s, i) { return s + (parseInt(i.claimedPackages, 10) || 0); }, 0);
+        const totalPending = vaultCache.filter(function (i) { return !i.status || i.status === 'pending_review'; })
+          .reduce(function (s, i) { return s + Math.max(0, i.remainingPackages != null ? parseInt(i.remainingPackages, 10) : (parseInt(i.packages, 10) || 0)); }, 0);
+        const archivedCnt = vaultCache.filter(function (i) { return i.status === 'archived'; }).length;
+        const rejectedCnt = vaultCache.filter(function (i) { return i.status === 'rejected'; }).length;
+
+        document.getElementById('vaultKpiIn').textContent = String(totalIn);
+        document.getElementById('vaultKpiOut').textContent = String(totalOut);
+        document.getElementById('vaultKpiPending').textContent = String(totalPending);
+        document.getElementById('vaultKpiArchived').textContent = archivedCnt + ' / ' + rejectedCnt;
+
+        const q = (document.getElementById('vaultSearchInput').value || '').trim().toLowerCase();
+        const stFilter = document.getElementById('vaultStatusFilter').value;
+
+        const filtered = vaultCache.filter(function (item) {
+          const st = item.status || 'pending_review';
+          if (stFilter !== 'all' && st !== stFilter) return false;
+          if (q) {
+            const hay = [item.seedCode, item.officialCode, item.tempCode, item.seedName, item.cropName, item.providerName, item.provider, item.regionName].join(' ').toLowerCase();
+            if (hay.indexOf(q) === -1) return false;
+          }
+          return true;
+        });
+
+        document.getElementById('vaultFilterCount').textContent = '共 ' + filtered.length + ' 筆';
+        const tbody = document.getElementById('vaultTableBody');
+
+        if (filtered.length === 0) {
+          tbody.innerHTML =
+            '<tr><td colspan="6" class="text-center py-5 text-light opacity-75">' +
+              '<i class="fa-solid fa-box-open fs-2 text-info mb-2 d-block"></i>' +
+              '<div>本次交流會暫時倉目前為空（0 筆）。可前往「AI 拍照登錄 & 批次上傳」新增本次種子，或點上方「審閱確認匯入過去備份 (2025-12)」。</div>' +
+            '</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = filtered.map(function (item) {
+          const code = item.officialCode || item.seedCode || item.tempCode || item.id;
+          const inPkgs = parseInt(item.packages, 10) || 0;
+          const outPkgs = parseInt(item.claimedPackages, 10) || 0;
+          const remPkgs = item.remainingPackages != null ? parseInt(item.remainingPackages, 10) : Math.max(0, inPkgs - outPkgs);
+          return (
+            '<tr>' +
+              '<td><code class="text-warning fw-bold">' + Core.escapeHtml(code) + '</code></td>' +
+              '<td>' +
+                '<div class="fw-bold text-white">' + Core.escapeHtml(item.seedName || item.cropName || '未命名') + '</div>' +
+                '<div class="small text-light opacity-75">' + Core.escapeHtml(Core.getFamilyText(item.family || item.cropFamilyCode)) + ' ｜ ' + Core.escapeHtml(Core.getMethodText(item.method || item.farmingMethodCode)) + '</div>' +
+              '</td>' +
+              '<td class="small">' +
+                '<div class="text-white">' + Core.escapeHtml(item.providerName || item.provider || item.providerAlias || '—') + '</div>' +
+                '<div class="text-light opacity-75">' + Core.escapeHtml(Core.getRegionText(item.regionCode || item.county, false)) + '</div>' +
+              '</td>' +
+              '<td class="text-center font-mono fw-bold">' +
+                '<span class="text-info">' + inPkgs + '</span> / ' +
+                '<span class="text-warning">' + outPkgs + '</span> / ' +
+                '<span class="text-white">' + remPkgs + '</span>' +
+              '</td>' +
+              '<td>' + getVaultStatusBadge(item.status || 'pending_review') + '</td>' +
+              '<td class="text-end text-nowrap">' +
+                '<button type="button" class="btn btn-sm btn-outline-warning rounded-pill px-2 py-1 me-1 btn-vault-label" data-id="' + Core.escapeHtml(item.id) + '" title="列印 100x60mm 熱感標籤"><i class="fa-solid fa-tag"></i> 標籤</button>' +
+                '<button type="button" class="btn btn-sm btn-outline-success rounded-pill px-2 py-1 btn-vault-archive" data-id="' + Core.escapeHtml(item.id) + '" title="活動後盤點檢驗入庫"><i class="fa-solid fa-box-archive"></i> 入庫</button>' +
+              '</td>' +
+            '</tr>'
+          );
+        }).join('');
+
+        tbody.querySelectorAll('.btn-vault-label').forEach(function (btn) {
+          btn.onclick = function () {
+            const item = vaultCache.find(function (v) { return v.id === this.dataset.id; }, this);
+            if (item) openThermalLabelModal(item);
+          };
+        });
+
+        tbody.querySelectorAll('.btn-vault-archive').forEach(function (btn) {
+          btn.onclick = function () {
+            const item = vaultCache.find(function (v) { return v.id === this.dataset.id; }, this);
+            if (item) openInspectArchiveModal(item);
+          };
+        });
+      }
+
+      function renderVaultClaimsLog() {
+        const tbody = document.getElementById('vaultClaimsTableBody');
+        if (claimsCache.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" class="text-center text-light opacity-50 py-3">尚無領取出庫紀錄</td></tr>';
+          return;
+        }
+        tbody.innerHTML = claimsCache.slice(0, 50).map(function (c) {
+          return (
+            '<tr>' +
+              '<td class="small font-mono">' + Core.escapeHtml(Core.formatDateTime(c.claimedAt || c.createdAt)) + '</td>' +
+              '<td class="fw-bold text-white">' + Core.escapeHtml(c.claimantName || '—') + '</td>' +
+              '<td><code class="text-warning">' + Core.escapeHtml(c.seedCode || c.tempId || '') + '</code></td>' +
+              '<td>' + Core.escapeHtml(c.seedName || '—') + '</td>' +
+              '<td class="font-mono text-info fw-bold">' + (c.packagesClaimed || c.claimQuantity || 1) + ' 包</td>' +
+              '<td class="small text-light opacity-75">' + Core.escapeHtml(c.confirmedBy || '前台人員') + '</td>' +
+            '</tr>'
+          );
+        }).join('');
+      }
+
+      // Thermal Label Modal (100x60mm, strictly no-parens region)
+      function openThermalLabelModal(item) {
+        const code = item.officialCode || item.seedCode || item.tempCode || item.id;
+        document.getElementById('lblCropName').textContent = item.seedName || item.cropName || '未命名種子';
+        document.getElementById('lblOfficialCode').textContent = code;
+        document.getElementById('lblFamily').textContent = Core.getFamilyText(item.family || item.cropFamilyCode);
+        document.getElementById('lblMethod').textContent = Core.getMethodText(item.method || item.farmingMethodCode);
+        document.getElementById('lblRegion').textContent = Core.getRegionText(item.regionCode || item.county, false);
+        document.getElementById('lblHarvest').textContent = item.harvestDate || '2026-05';
+        document.getElementById('lblGen').textContent = String(item.generation || 1);
+        document.getElementById('lblProvider').textContent = item.providerAlias || item.providerName || item.provider || '秀明農友';
+        Core.renderQrCode(document.getElementById('lblQrCanvas'), 'https://shumei-2025.web.app/trace/' + code, 102);
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('staffLabelPrintModal')).show();
+      }
+
+      // Inspect & Archive to Official `seeds` Collection
+      function openInspectArchiveModal(item) {
+        document.getElementById('archItemId').value = item.id;
+        const inPkgs = parseInt(item.packages, 10) || 0;
+        const outPkgs = parseInt(item.claimedPackages, 10) || 0;
+        const remPkgs = item.remainingPackages != null ? parseInt(item.remainingPackages, 10) : Math.max(0, inPkgs - outPkgs);
+
+        document.getElementById('archItemSummary').innerHTML =
+          '<strong class="text-white">' + Core.escapeHtml(item.seedName || item.cropName) + '</strong> ｜ 提供者：' +
+          Core.escapeHtml(item.providerName || item.provider || '—') + ' ｜ 地區：' + Core.escapeHtml(Core.getRegionText(item.regionCode, false)) +
+          '<div class="text-info mt-1">進倉 ' + inPkgs + ' 包 ／ 已領 ' + outPkgs + ' 包 ／ 帳面剩餘 ' + remPkgs + ' 包</div>';
+
+        let proposedCode = item.officialCode || item.seedCode || '';
+        if (Tax && (!proposedCode || !Tax.validateOfficialCode(proposedCode).valid)) {
+          proposedCode = Tax.generateOfficialCode({
+            familyCode: item.family || item.cropFamilyCode || 'ZZ',
+            varietyCode: item.varietyCode || '',
+            varietyName: item.seedName || item.cropName || '',
+            methodCode: item.method || item.farmingMethodCode || 'S',
+            regionCode: item.regionCode || 'TW03',
+            harvestDate: item.harvestDate || '2026-05',
+            seq: vaultCache.length + 1,
+            isTemp: false
+          });
+        }
+        document.getElementById('archOfficialCode').value = proposedCode;
+        document.getElementById('archRemainingPkgs').value = String(remPkgs);
+        document.getElementById('archStorageLocation').value = item.storageLocation || 'ST-01';
+        document.getElementById('archInspectNotes').value = item.inspectNotes || '';
+        validateArchiveCodeInput();
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('staffInspectArchiveModal')).show();
+      }
+
+      function validateArchiveCodeInput() {
+        const val = (document.getElementById('archOfficialCode').value || '').trim().toUpperCase();
+        const hint = document.getElementById('archCodeValidation');
+        if (!Tax) return true;
+        const check = Tax.validateOfficialCode(val);
+        if (check.valid) {
+          hint.className = 'small text-success mt-1';
+          hint.innerHTML = '<i class="fa-solid fa-circle-check me-1"></i>符合官方 14~18 碼 NamingRule 規範（長度 ' + val.length + ' 碼）';
+          return true;
+        }
+        hint.className = 'small text-danger mt-1';
+        hint.innerHTML = '<i class="fa-solid fa-triangle-exclamation me-1"></i>' + Core.escapeHtml(check.error || '不符合官方編碼格式');
+        return false;
+      }
+
+      async function saveArchiveDecision(decision) {
+        const id = document.getElementById('archItemId').value;
+        const item = vaultCache.find(function (v) { return v.id === id; });
+        if (!item) return;
+
+        const officialCode = (document.getElementById('archOfficialCode').value || '').trim().toUpperCase();
+        const storageLoc = document.getElementById('archStorageLocation').value || 'ST-01';
+        const remPkgs = Math.max(0, parseInt(document.getElementById('archRemainingPkgs').value, 10) || 0);
+        const inspectNotes = (document.getElementById('archInspectNotes').value || '').trim();
+        const nowIso = new Date().toISOString();
+
+        if (decision === 'archived' && !validateArchiveCodeInput()) {
+          Core.showToast('正式入庫編碼未通過官方 14~18 碼檢核，請修正後再入庫！', 'danger');
+          return;
+        }
+
+        const updatedItem = Object.assign({}, item, {
+          officialCode: decision === 'archived' ? officialCode : (item.officialCode || item.seedCode),
+          seedCode: decision === 'archived' ? officialCode : (item.seedCode || item.tempCode),
+          storageLocation: storageLoc,
+          remainingPackages: remPkgs,
+          inspectNotes: inspectNotes,
+          status: decision,
+          archivedAt: decision === 'archived' ? nowIso : '',
+          updatedAt: nowIso
+        });
+
+        // Update local caches
+        function patchLocalKey(key) {
+          const arr = Core.readStorage(key, []);
+          const next = arr.map(function (row) { return row.id === id ? Object.assign({}, row, updatedItem) : row; });
+          Core.writeStorage(key, next);
+        }
+        patchLocalKey(Core.STORAGE_KEYS.TEMP_VAULT);
+        patchLocalKey(Core.STORAGE_KEYS.PUBLIC_CATALOG);
+
+        // Live Firestore sync
+        if (!Core.isLocalSandbox() && Core.db) {
+          try {
+            await Core.db.collection('seed_temp_vault').doc(id).set(updatedItem, { merge: true });
+            if (decision === 'archived') {
+              await Core.db.collection('seeds').doc(officialCode).set({
+                seedCode: officialCode,
+                officialCode: officialCode,
+                cropName: item.seedName || item.cropName || '',
+                seedName: item.seedName || item.cropName || '',
+                cropFamilyCode: item.family || item.cropFamilyCode || 'ZZ',
+                cropFamilyName: Core.getFamilyText(item.family || item.cropFamilyCode || 'ZZ'),
+                farmingMethodCode: item.method || item.farmingMethodCode || 'S',
+                farmingMethod: Core.getMethodText(item.method || item.farmingMethodCode || 'S'),
+                regionCode: item.regionCode || 'TW03',
+                regionName: Core.getRegionText(item.regionCode || 'TW03', false),
+                harvestDate: item.harvestDate || '2026-05',
+                generation: parseInt(item.generation, 10) || 1,
+                packages: remPkgs,
+                storageLocation: storageLoc,
+                providerAlias: item.providerAlias || item.providerName || item.provider || '',
+                notes: inspectNotes || item.notes || '',
+                sourceTempVaultId: id,
+                status: 'in_bank',
+                archivedAt: nowIso,
+                updatedAt: nowIso
+              }, { merge: true });
+            }
+          } catch (err) {
+            console.warn('[Staff] Archive Firestore fallback:', err && err.message);
+          }
+        }
+
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('staffInspectArchiveModal')).hide();
+        await refreshAllStaffViews();
+        Core.showToast(
+          decision === 'archived'
+            ? '✅ 已正式入庫 seeds 典藏庫（' + officialCode + ' ｜ ' + storageLoc + '）！'
+            : '已標記為不合格退回。',
+          decision === 'archived' ? 'success' : 'info'
+        );
+      }
+
+      // Historical 2025-12 Backup Review & Confirmed Import Modal
+      async function openHistoricalBackupModal() {
+        const list = await Core.fetchHistoricalBackupProvides();
+        backupModalItems = list.map(function (b) {
+          return Object.assign({}, b, { _selected: false, importPackages: Math.max(1, parseInt(b.packages, 10) || 3) });
+        });
+        document.getElementById('backupModalSearch').value = '';
+        renderBackupModalRows();
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('staffHistoricalBackupModal')).show();
+      }
+
+      function renderBackupModalRows() {
+        const q = (document.getElementById('backupModalSearch').value || '').trim().toLowerCase();
+        const tbody = document.getElementById('backupModalTableBody');
+        const visible = backupModalItems.filter(function (b) {
+          if (!q) return true;
+          return [b.seedCode, b.seedName, b.providerName, b.regionName].join(' ').toLowerCase().indexOf(q) !== -1;
+        });
+
+        if (visible.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" class="text-center text-light opacity-50 py-4">尚無可審閱的歷史備份紀錄，您可點上方「選擇檔案」匯入 2025-12 JSON/CSV 備份檔進行審閱。</td></tr>';
+        } else {
+          tbody.innerHTML = visible.map(function (b) {
+            const origIdx = backupModalItems.indexOf(b);
+            return (
+              '<tr>' +
+                '<td><input type="checkbox" class="form-check-input bk-chk" data-idx="' + origIdx + '" ' + (b._selected ? 'checked' : '') + '></td>' +
+                '<td><code class="text-warning">' + Core.escapeHtml(b.seedCode) + '</code></td>' +
+                '<td class="fw-bold text-white">' + Core.escapeHtml(b.seedName) + '</td>' +
+                '<td class="small">' + Core.escapeHtml(b.providerName) + '</td>' +
+                '<td class="small">' + Core.escapeHtml(Core.getRegionText(b.regionCode, false)) + '</td>' +
+                '<td><input type="number" min="1" max="500" value="' + b.importPackages + '" class="form-control form-control-sm bg-dark text-info fw-bold border-secondary bk-pkg" data-idx="' + origIdx + '"></td>' +
+              '</tr>'
+            );
+          }).join('');
+
+          tbody.querySelectorAll('.bk-chk').forEach(function (el) {
+            el.onchange = function () {
+              backupModalItems[Number(this.dataset.idx)]._selected = this.checked;
+              updateBackupModalSummary();
+            };
+          });
+          tbody.querySelectorAll('.bk-pkg').forEach(function (el) {
+            el.oninput = function () {
+              backupModalItems[Number(this.dataset.idx)].importPackages = Math.max(1, parseInt(this.value, 10) || 1);
+              updateBackupModalSummary();
+            };
+          });
+        }
+        updateBackupModalSummary();
+      }
+
+      function updateBackupModalSummary() {
+        const picked = backupModalItems.filter(function (b) { return b._selected; });
+        const pkgs = picked.reduce(function (s, b) { return s + (parseInt(b.importPackages, 10) || 1); }, 0);
+        document.getElementById('backupModalSummary').innerHTML = '已勾選 <strong class="text-warning">' + picked.length + '</strong> 筆（共 <strong class="text-info">' + pkgs + ' 包</strong>）';
+        document.getElementById('btnConfirmImportBackups').disabled = picked.length === 0;
+      }
+
+      // CSV Exports (UTF-8 BOM)
+      function downloadCsvFile(filename, headers, rows) {
+        const csvLines = [headers.join(',')].concat(rows.map(function (r) {
+          return r.map(function (cell) {
+            const s = String(cell == null ? '' : cell).replace(/"/g, '""');
+            return '"' + s + '"';
+          }).join(',');
+        }));
+        const blob = new Blob(['\uFEFF' + csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
+
+      // Pass QR Resolution Helper
+      function resolveParticipantByScan(decoded) {
+        const raw = String(decoded || '').trim();
+        if (!raw) return null;
+        let idCandidate = raw;
+        let nameCandidate = raw;
+        if (raw.indexOf('SHUMEI-PASS|') === 0) {
+          const parts = raw.split('|');
+          idCandidate = parts[1] || '';
+          nameCandidate = parts[2] || '';
+        }
+        return participantsCache.find(function (p) {
+          return p.id === idCandidate || p.uid === idCandidate || (nameCandidate && p.name === nameCandidate);
+        }) || null;
+      }
+
+      async function openPassScanner(targetMode) {
+        passScannerTarget = targetMode;
+        const modalEl = document.getElementById('staffPassScannerModal');
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        activePassScanner = await Core.startQrScanner('passScannerReader', {
+          continuous: false,
+          onDecode: function (text) {
+            handlePassScanResult(text);
+          },
+          onError: function (msg) {
+            Core.showToast(msg, 'info');
+          }
+        });
+      }
+
+      function handlePassScanResult(text) {
+        const found = resolveParticipantByScan(text);
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('staffPassScannerModal')).hide();
+        if (!found) {
+          Core.showToast('查無對應的報到通行碼：「' + text + '」', 'warning');
+          return;
+        }
+        if (passScannerTarget === 'confirm') {
+          selectedConfirmParticipantId = found.id;
+          confirmCart = [];
+          renderConfirmParticipantOptions();
+          renderConfirmQuotaAndCart();
+          switchStaffTab('confirm');
+          Core.showToast('已帶入「' + found.name + '」至離開確認放行台！', 'success');
+        } else {
+          document.getElementById('staffPartSearch').value = found.name;
+          renderParticipantsQueue(found.id);
+          Core.showToast('已定位報到者「' + found.name + '」！', 'success');
+        }
+      }
+
+      // =====================================================================
+      // 7. DOM Event Wiring
+      // =====================================================================
+
+      document.addEventListener('DOMContentLoaded', async function () {
+        Core.renderExchangeNav('exchangeTopNav', 'staff', {
+          onStaffStateChange: function (isStaff) {
+            applyStaffAuthState(isStaff);
+          }
+        });
+
+        if (Core.isLocalSandbox()) {
+          document.getElementById('staffGateSandboxBox').classList.remove('d-none');
+        }
+
+        // Login Gate Submit
+        document.getElementById('staffGateLoginForm').addEventListener('submit', async function (e) {
+          e.preventDefault();
+          const pwd = document.getElementById('staffGatePassword').value.trim();
+          const errBox = document.getElementById('staffGateError');
+          const btn = document.getElementById('btnStaffGateSubmit');
+          errBox.classList.add('d-none');
+          btn.disabled = true;
+          btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>驗證權限中...';
+
+          const res = await Core.loginStaffWithPassword(pwd);
+          btn.disabled = false;
+          btn.innerHTML = '<i class="fa-solid fa-unlock-keyhole me-2"></i>驗證並進入工作人員總控台';
+
+          if (res.ok) {
+            document.getElementById('staffGatePassword').value = '';
+            await Core.refreshNavStaffBadge();
+            Core.showToast('歡迎進入工作人員前台總控台！', 'success');
+            await applyStaffAuthState(true);
+          } else {
+            errBox.textContent = res.error || '工作人員密碼驗證失敗';
+            errBox.classList.remove('d-none');
+          }
+        });
+
+        // Sandbox quick login (localhost only)
+        document.getElementById('btnStaffGateSandbox').addEventListener('click', async function () {
+          Core.enableLocalSandboxStaffMode();
+          await Core.refreshNavStaffBadge();
+          Core.showToast('已進入本機測試沙盒工作人員總控台（不寫入線上資料庫）', 'info');
+          await applyStaffAuthState(true);
+        });
+
+        // Sync & Logout
+        document.getElementById('btnStaffSyncAll').addEventListener('click', async function () {
+          await refreshAllStaffViews();
+          Core.showToast('已重新同步所有前台資料', 'info', 2000);
+        });
+
+        document.getElementById('btnStaffLogoutTop').addEventListener('click', async function () {
+          const ok = await Core.showConfirmModal({
+            title: '登出工作人員模式',
+            message: '登出後將立即鎖定本總控台並返回密碼驗證閘門，確定要登出嗎？',
+            confirmText: '確定登出',
+            variant: 'danger'
+          });
+          if (ok) {
+            await Core.logoutStaff();
+            await Core.refreshNavStaffBadge();
+            await applyStaffAuthState(false);
+            Core.showToast('已登出工作人員模式', 'info');
+          }
+        });
+
+        // Tab 1 events
+        document.getElementById('staffPartSearch').addEventListener('input', function () { renderParticipantsQueue(); });
+        document.getElementById('staffPartFilterGroup').querySelectorAll('button').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            currentPartFilter = this.dataset.filter;
+            document.getElementById('staffPartFilterGroup').querySelectorAll('button').forEach(function (b) {
+              b.className = 'btn btn-sm btn-outline-light rounded-pill px-3';
+            });
+            this.className = 'btn btn-sm btn-info text-dark fw-bold rounded-pill px-3';
+            renderParticipantsQueue();
+          });
+        });
+        document.getElementById('providerRegistrySearchForm').addEventListener('submit', runProviderRegistrySearch);
+        document.getElementById('btnOpenWalkinModal').addEventListener('click', function () { openWalkinModalPrefilled(null); });
+        document.getElementById('wTypeProvider').addEventListener('change', syncWalkinEntryTypeUi);
+        document.getElementById('wTypeStamp').addEventListener('change', syncWalkinEntryTypeUi);
+        document.getElementById('wStampPoints').addEventListener('input', function () {
+          const v = Math.min(Core.STAMP_CARD_MAX_POINTS, Math.max(1, parseInt(this.value, 10) || 1));
+          document.getElementById('wQuota').value = String(v);
+        });
+
+        document.getElementById('staffWalkinForm').addEventListener('submit', async function (e) {
+          e.preventDefault();
+          const entryType = document.getElementById('wTypeStamp').checked ? 'stamp_card' : 'provider';
+          const quota = parseInt(document.getElementById('wQuota').value, 10) || 0;
+          const stampPts = entryType === 'stamp_card' ? (parseInt(document.getElementById('wStampPoints').value, 10) || quota) : 0;
+
+          if (entryType === 'stamp_card' && (quota > Core.STAMP_CARD_MAX_POINTS || stampPts > Core.STAMP_CARD_MAX_POINTS)) {
+            Core.showToast('集點卡最高 5 點（最多換 5 包），已攔截超額核發！', 'danger');
+            return;
+          }
+
+          const res = await Core.registerParticipant({
+            asStaffWalkin: true,
+            providerId: document.getElementById('wProviderId').value,
+            entryType: entryType,
+            name: document.getElementById('wName').value.trim(),
+            phone: document.getElementById('wPhone').value.trim(),
+            farm: document.getElementById('wFarm').value.trim(),
+            regionCode: document.getElementById('wRegion').value,
+            stampCardCode: entryType === 'stamp_card' ? document.getElementById('wStampCode').value.trim() : '',
+            stampPoints: stampPts,
+            stampCardVerified: entryType === 'stamp_card',
+            providerVerified: entryType === 'provider',
+            quota: quota,
+            notes: document.getElementById('wNotes').value.trim(),
+            reason: entryType === 'stamp_card' ? '前台現場註冊並核對集點卡' : '前台現場代客報到核發額度'
+          });
+
+          if (res.ok) {
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('staffWalkinModal')).hide();
+            await refreshAllStaffViews();
+            Core.showToast('已完成「' + res.participant.name + '」現場報到（額度 ' + res.participant.quota + ' 包）！', 'success');
+          } else {
+            Core.showToast(res.error || '代客報到失敗', 'danger');
+          }
+        });
+
+        // Pass Scanner Modal events
+        document.getElementById('btnScanPassCheckin').addEventListener('click', function () { openPassScanner('checkin'); });
+        document.getElementById('btnScanPassForConfirm').addEventListener('click', function () { openPassScanner('confirm'); });
+        document.getElementById('passManualLookupForm').addEventListener('submit', function (e) {
+          e.preventDefault();
+          handlePassScanResult(document.getElementById('passManualInput').value);
+          document.getElementById('passManualInput').value = '';
+        });
+        document.getElementById('staffPassScannerModal').addEventListener('hidden.bs.modal', async function () {
+          if (activePassScanner) {
+            await Core.stopQrScanner(activePassScanner);
+            activePassScanner = null;
+          }
+        });
+
+        // Tab 2 events (Batch + Manual)
+        document.getElementById('btnStaffDownloadTemplate').addEventListener('click', function () {
+          Core.downloadBatchTemplateCSV();
+          Core.showToast('已下載秀明官方格式 CSV 範本', 'success');
+        });
+        document.getElementById('btnStaffFillSample').addEventListener('click', function () {
+          document.getElementById('staffBatchTextarea').value =
+            '作物名稱,品系,科屬,農法,縣市,採收年月,世代,包數,提供者,備註\n' +
+            '黑柿番茄,在來黑柿,茄科,秀明自然農法,台中市,2026-05,5,6,林自然,露地栽培耐病\n' +
+            '台南3號 青仁黑豆,青仁黑豆,豆科,秀明自然農法,台南市,2026-04,4,8,陳自然,自家留種第4代';
+          const parsed = Core.parseBatchSeedInput(document.getElementById('staffBatchTextarea').value, { asOfficialCode: true });
+          if (parsed.ok) renderBatchPreview(parsed.rows);
+        });
+        document.getElementById('staffBatchFileInput').addEventListener('change', function (e) {
+          const f = e.target.files && e.target.files[0];
+          if (!f) return;
+          const reader = new FileReader();
+          reader.onload = function (ev) {
+            document.getElementById('staffBatchTextarea').value = String(ev.target.result || '');
+            const parsed = Core.parseBatchSeedInput(document.getElementById('staffBatchTextarea').value, { asOfficialCode: true });
+            if (parsed.ok) {
+              renderBatchPreview(parsed.rows);
+            } else {
+              Core.showToast(parsed.error || '解析檔案失敗', 'warning');
+            }
+          };
+          reader.readAsText(f, 'utf-8');
+        });
+        document.getElementById('btnStaffParseBatch').addEventListener('click', function () {
+          const raw = document.getElementById('staffBatchTextarea').value.trim();
+          const parsed = Core.parseBatchSeedInput(raw, { asOfficialCode: true });
+          if (!parsed.ok) {
+            Core.showToast(parsed.error || '解析失敗，請檢查欄位格式', 'warning');
+            return;
+          }
+          renderBatchPreview(parsed.rows);
+        });
+        document.getElementById('btnStaffCommitBatch').addEventListener('click', async function () {
+          if (parsedBatchRows.length === 0) return;
+          const btn = this;
+          btn.disabled = true;
+          const res = await Core.batchUploadSeeds(parsedBatchRows, { asOfficialCode: true, publishDirectly: true });
+          btn.disabled = false;
+          if (res.ok) {
+            Core.showToast('🎉 已成功批次寫入 ' + res.count + ' 筆種子（共 ' + res.totalPackages + ' 包）！', 'success');
+            document.getElementById('staffBatchTextarea').value = '';
+            document.getElementById('staffBatchFileInput').value = '';
+            renderBatchPreview([]);
+            await refreshAllStaffViews();
+          } else {
+            Core.showToast(res.error || '批次寫入失敗', 'danger');
+          }
+        });
+
+        ['mCropName', 'mFamilySelect', 'mVarCode', 'mMethodSelect', 'mRegionSelect', 'mHarvestDate'].forEach(function (id) {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.addEventListener('input', function () {
+            if (id === 'mCropName' && Tax) {
+              const hits = Tax.findStandardVarieties(this.value.trim());
+              if (hits.length > 0) {
+                document.getElementById('mFamilySelect').value = hits[0].familyCode;
+                document.getElementById('mVarCode').value = hits[0].varietyCode;
+                document.getElementById('mVarietyHint').textContent = '自動對應官方標準品種：' + hits[0].name + ' (' + hits[0].familyCode + '-' + hits[0].varietyCode + ')';
+              } else {
+                document.getElementById('mVarietyHint').textContent = '';
+              }
+            }
+            updateManualCodePreview();
+          });
+          el.addEventListener('change', updateManualCodePreview);
+        });
+
+        document.getElementById('staffManualIntakeForm').addEventListener('submit', async function (e) {
+          e.preventDefault();
+          const cropName = document.getElementById('mCropName').value.trim();
+          const providerName = document.getElementById('mProviderName').value.trim();
+          const packages = Math.max(1, parseInt(document.getElementById('mPackages').value, 10) || 1);
+          const code = document.getElementById('mCodePreview').textContent.trim();
+
+          const dup = await Core.findDuplicateOrHistoricalMatches({ seedCode: code, seedName: cropName, providerName: providerName });
+          if (dup && (dup.hasDuplicate || dup.hasHistoricalMatch)) {
+            const dec = await Core.promptDuplicateOrBackupConfirmModal({
+              currentMatches: dup.currentMatches,
+              historicalMatches: dup.historicalMatches,
+              allowUseExisting: true,
+              allowCreateNew: true
+            });
+            if (dec.action === 'cancel' || dec.action === 'use_existing') return;
+            if (dec.action === 'import_backup' && dec.item) {
+              const imp = await Core.importConfirmedBackupItems([Object.assign({}, dec.item, { importPackages: dec.packages })], { asOfficialCode: true });
+              if (imp.ok) {
+                Core.showToast('已從 2025-12 備份確認匯入「' + dec.item.seedName + '」！', 'success');
+                await refreshAllStaffViews();
+              }
+              return;
+            }
+          }
+
+          const parsed = Core.parseBatchSeedInput(
+            JSON.stringify([{
+              seedName: cropName,
+              familyCode: document.getElementById('mFamilySelect').value,
+              varietyCode: document.getElementById('mVarCode').value.trim().toUpperCase(),
+              methodCode: document.getElementById('mMethodSelect').value,
+              regionCode: document.getElementById('mRegionSelect').value,
+              harvestDate: document.getElementById('mHarvestDate').value,
+              generation: parseInt(document.getElementById('mGeneration').value, 10) || 1,
+              packages: packages,
+              providerName: providerName,
+              notes: document.getElementById('mNotes').value.trim()
+            }]),
+            { asOfficialCode: true }
+          );
+          if (!parsed.ok || parsed.rows.length === 0) {
+            Core.showToast('資料驗證失敗', 'warning');
+            return;
+          }
+          const res = await Core.batchUploadSeeds(parsed.rows, { asOfficialCode: true, publishDirectly: true });
+          if (res.ok) {
+            Core.showToast('已單筆入倉「' + cropName + '」(' + packages + ' 包)！', 'success');
+            this.reset();
+            initStaticDropdowns();
+            await refreshAllStaffViews();
+          } else {
+            Core.showToast(res.error || '單筆入倉失敗', 'danger');
+          }
+        });
+
+        // Tab 3 events (Confirm Checkout)
+        document.getElementById('confirmParticipantSelect').addEventListener('change', function () {
+          selectedConfirmParticipantId = this.value;
+          confirmCart = [];
+          renderConfirmQuotaAndCart();
+        });
+        document.getElementById('btnReloadConfirmData').addEventListener('click', refreshAllStaffViews);
+        document.getElementById('btnClearConfirmCart').addEventListener('click', function () {
+          confirmCart = [];
+          renderConfirmQuotaAndCart();
+        });
+        document.getElementById('confirmManualCodeForm').addEventListener('submit', async function (e) {
+          e.preventDefault();
+          const inp = document.getElementById('confirmManualCodeInput');
+          await addSeedByCodeToConfirmCart(inp.value);
+          inp.value = '';
+          inp.focus();
+        });
+        document.getElementById('btnToggleConfirmScanner').addEventListener('click', async function () {
+          const wrap = document.getElementById('confirmQrReaderWrap');
+          if (activeConfirmScanner) {
+            await Core.stopQrScanner(activeConfirmScanner);
+            activeConfirmScanner = null;
+            wrap.classList.add('d-none');
+            this.innerHTML = '<i class="fa-solid fa-camera me-1"></i>開啟相機連掃';
+            return;
+          }
+          wrap.classList.remove('d-none');
+          this.innerHTML = '<i class="fa-solid fa-stop me-1"></i>停止相機掃描';
+          activeConfirmScanner = await Core.startQrScanner('confirmQrReader', {
+            continuous: true,
+            onDecode: function (text) {
+              addSeedByCodeToConfirmCart(text);
+            },
+            onError: function (msg) {
+              Core.showToast(msg, 'info');
+            }
+          });
+        });
+        document.getElementById('btnConfirmFinalCheckout').addEventListener('click', function () { executeConfirmCheckout(true); });
+        document.getElementById('btnConfirmPartialCheckout').addEventListener('click', function () { executeConfirmCheckout(false); });
+
+        // Tab 4 events (Vault & Archive)
+        document.getElementById('vaultSearchInput').addEventListener('input', renderVaultTableAndKpis);
+        document.getElementById('vaultStatusFilter').addEventListener('change', renderVaultTableAndKpis);
+        document.getElementById('btnVaultOpenBackupModal').addEventListener('click', openHistoricalBackupModal);
+        document.getElementById('backupModalSearch').addEventListener('input', renderBackupModalRows);
+        document.getElementById('btnBackupSelectAll').addEventListener('click', function () {
+          backupModalItems.forEach(function (b) { b._selected = true; });
+          renderBackupModalRows();
+        });
+        document.getElementById('btnBackupSelectNone').addEventListener('click', function () {
+          backupModalItems.forEach(function (b) { b._selected = false; });
+          renderBackupModalRows();
+        });
+        document.getElementById('backupModalFileInput').addEventListener('change', function (e) {
+          const f = e.target.files && e.target.files[0];
+          if (!f) return;
+          const reader = new FileReader();
+          reader.onload = async function (ev) {
+            const st = Core.stageBackupItemsFromFileText(String(ev.target.result || ''));
+            if (st.ok) {
+              Core.showToast('已載入 ' + st.items.length + ' 筆備份至審閱清單（尚未寫入暫時倉）', 'info');
+              await openHistoricalBackupModal();
+            } else {
+              Core.showToast(st.error || '備份檔解析失敗', 'warning');
+            }
+          };
+          reader.readAsText(f, 'utf-8');
+          e.target.value = '';
+        });
+        document.getElementById('btnConfirmImportBackups').addEventListener('click', async function () {
+          const picked = backupModalItems.filter(function (b) { return b._selected; });
+          if (picked.length === 0) return;
+          const res = await Core.importConfirmedBackupItems(picked, { asOfficialCode: true });
+          if (res.ok) {
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('staffHistoricalBackupModal')).hide();
+            await refreshAllStaffViews();
+            Core.showToast('已確認匯入 ' + res.count + ' 筆歷史備份種子（共 ' + res.totalPackages + ' 包）至本次暫時倉！', 'success');
+          } else {
+            Core.showToast(res.error || '匯入失敗', 'danger');
+          }
+        });
+
+        // Vault Duplicate / Backup Scanner Modal
+        document.getElementById('btnVaultScanCheck').addEventListener('click', async function () {
+          bootstrap.Modal.getOrCreateInstance(document.getElementById('staffVaultDupCheckModal')).show();
+          activeVaultDupScanner = await Core.startQrScanner('vaultDupQrReader', {
+            continuous: false,
+            onDecode: function (text) {
+              runVaultDupCheck(text);
+            },
+            onError: function (msg) {
+              Core.showToast(msg, 'info');
+            }
+          });
+        });
+        document.getElementById('vaultDupManualForm').addEventListener('submit', function (e) {
+          e.preventDefault();
+          const val = document.getElementById('vaultDupManualInput').value.trim();
+          if (val) runVaultDupCheck(val);
+        });
+        document.getElementById('staffVaultDupCheckModal').addEventListener('hidden.bs.modal', async function () {
+          if (activeVaultDupScanner) {
+            await Core.stopQrScanner(activeVaultDupScanner);
+            activeVaultDupScanner = null;
+          }
+        });
+
+        async function runVaultDupCheck(query) {
+          bootstrap.Modal.getOrCreateInstance(document.getElementById('staffVaultDupCheckModal')).hide();
+          const dup = await Core.findDuplicateOrHistoricalMatches({ rawCode: query, seedName: query });
+          if (!dup.hasDuplicate && !dup.hasHistoricalMatch) {
+            Core.showToast('查無重複或 2025-12 歷史備份命中，可安心以全新種子登錄！', 'success');
+            return;
+          }
+          const dec = await Core.promptDuplicateOrBackupConfirmModal({
+            currentMatches: dup.currentMatches,
+            historicalMatches: dup.historicalMatches,
+            allowUseExisting: true,
+            allowCreateNew: false
+          });
+          if (dec.action === 'import_backup' && dec.item) {
+            const imp = await Core.importConfirmedBackupItems([Object.assign({}, dec.item, { importPackages: dec.packages })], { asOfficialCode: true });
+            if (imp.ok) {
+              await refreshAllStaffViews();
+              Core.showToast('已確認從 2025-12 備份匯入本次暫時倉！', 'success');
+            }
+          }
+        }
+
+        // Clear Current Temp Vault (strictly preserves 2025-12 historical backups & official seeds)
+        document.getElementById('btnVaultClearTemp').addEventListener('click', async function () {
+          const ok = await Core.showConfirmModal({
+            title: '清空本次交流會暫時倉',
+            message: '此動作僅清空「本次交流會」暫時倉與可領取清單（seed_temp_vault / seed_temp_catalog），絕對不會刪除 2025-12 歷史備份或正式典藏 seeds 資料庫。確定要清空嗎？',
+            confirmText: '確認清空本次暫時倉',
+            variant: 'danger'
+          });
+          if (!ok) return;
+          const res = await Core.clearTempVault();
+          if (res.ok) {
+            await refreshAllStaffViews();
+            Core.showToast('已清空本次暫時倉（2025-12 歷史備份與正式典藏 seeds 均完整保留）', 'success');
+          } else {
+            Core.showToast(res.error || '清空失敗', 'danger');
+          }
+        });
+
+        // CSV Exports
+        document.getElementById('btnVaultExportCsv').addEventListener('click', function () {
+          const rows = vaultCache.map(function (i) {
+            const inP = parseInt(i.packages, 10) || 0;
+            const outP = parseInt(i.claimedPackages, 10) || 0;
+            const remP = i.remainingPackages != null ? parseInt(i.remainingPackages, 10) : Math.max(0, inP - outP);
+            return [i.officialCode || i.seedCode || i.tempCode, i.seedName || i.cropName, Core.getFamilyText(i.family || i.cropFamilyCode), Core.getMethodText(i.method || i.farmingMethodCode), Core.getRegionText(i.regionCode, false), i.providerName || i.provider || '', inP, outP, remP, i.status || 'pending_review'];
+          });
+          downloadCsvFile('shumei_temp_vault_' + new Date().toISOString().slice(0, 10) + '.csv', ['官方/暫存編碼', '種子品名', '科屬', '農法', '地區', '提供者', '進倉包數', '領出包數', '剩餘包數', '狀態'], rows);
+        });
+
+        document.getElementById('btnClaimsExportCsv').addEventListener('click', function () {
+          const rows = claimsCache.map(function (c) {
+            return [Core.formatDateTime(c.claimedAt || c.createdAt), c.claimantName, c.seedCode || c.tempId, c.seedName, c.packagesClaimed || c.claimQuantity || 1, c.receiptCode || '', c.confirmedBy || ''];
+          });
+          downloadCsvFile('shumei_claims_log_' + new Date().toISOString().slice(0, 10) + '.csv', ['時間', '領取人', '種子編碼', '種子品名', '包數', '憑證碼', '核銷人員'], rows);
+        });
+
+        // Thermal Print & Archive Modal events
+        document.getElementById('btnPrintThermalLabel').addEventListener('click', function () { window.print(); });
+        document.getElementById('archOfficialCode').addEventListener('input', validateArchiveCodeInput);
+        document.getElementById('btnArchConfirmSeeds').addEventListener('click', function () { saveArchiveDecision('archived'); });
+        document.getElementById('btnArchRejectSeed').addEventListener('click', function () { saveArchiveDecision('rejected'); });
+
+        // Stop camera scanners when switching main tabs
+        document.querySelectorAll('#staffMainTabs button[data-bs-toggle="pill"]').forEach(function (tabBtn) {
+          tabBtn.addEventListener('shown.bs.tab', function () {
+            if (this.dataset.tabKey !== 'confirm' && activeConfirmScanner) {
+              Core.stopQrScanner(activeConfirmScanner);
+              activeConfirmScanner = null;
+              document.getElementById('confirmQrReaderWrap').classList.add('d-none');
+              document.getElementById('btnToggleConfirmScanner').innerHTML = '<i class="fa-solid fa-camera me-1"></i>開啟相機連掃';
+            }
+          });
+        });
+
+        // Initial auth check
+        const alreadyStaff = await Core.isStaffAuthenticated();
+        await applyStaffAuthState(alreadyStaff);
+      });
+    })();
+  </script>
+</body>
+
+</html>

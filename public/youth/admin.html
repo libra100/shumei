@@ -39,7 +39,29 @@
         z-index: 999;
         cursor: pointer;
       }
+      #admin-mode-badge {
+        font-size: 11px;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
       /* Mobile Modal Usability Optimization */
+      @media (max-width: 576px) {
+        #admin-mode-badge {
+          display: none !important;
+        }
+        .app-header {
+          padding: 8px 10px;
+          gap: 6px;
+        }
+        .app-title {
+          font-size: 1rem;
+          gap: 6px;
+        }
+        .app-header-actions .btn {
+          padding: 5px 8px !important;
+          font-size: 12px !important;
+        }
+      }
       @media (max-width: 768px) {
         #addMemberModal .modal-dialog, #setModal .modal-dialog {
           margin: 10px;
@@ -83,16 +105,18 @@
         <a href="/farm/natural-farm.html" class="bottom-nav-item" style="flex: none; flex-direction: row; gap: 4px; color: #52b788; font-weight: 600;">🌾 自然農法</a>
         <button onclick="signOut()" class="bottom-nav-item" style="flex: none; flex-direction: row; gap: 4px; background: none; border: none;">登出</button>
       </div>
-      <div class="d-flex gap-2">
-        <a href="cadres.html" class="btn btn-outline-info interactive" style="padding: 8px 12px; font-size: 14px; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;">
+      <div class="app-header-actions">
+        <a href="cadres.html" class="btn btn-outline-info interactive" style="padding: 6px 10px; font-size: 13px; text-decoration: none; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;">
           <i class="fa-brands fa-line text-success"></i>
-          <span class="desktop-only">幹部 LINE 綁定</span>
-          <span class="mobile-only">幹部</span>
+          <span class="d-none d-xl-inline">幹部綁定</span>
+          <span class="d-xl-none">幹部</span>
         </a>
-        <button class="btn btn-secondary-custom interactive" onclick="excel()" style="padding: 8px 12px; font-size: 14px;">匯出 Excel</button>
-        <button id="btn-header-add-member" class="btn btn-primary-custom interactive d-none" data-bs-toggle="modal" data-bs-target="#addMemberModal" style="padding: 8px 14px; font-size: 14px; white-space: nowrap;">
-          <span class="desktop-only">新增成員</span>
-          <span class="mobile-only">＋新增</span>
+        <button class="btn btn-secondary-custom interactive" onclick="excel()" style="padding: 6px 10px; font-size: 13px; white-space: nowrap;">
+          <i class="fa-solid fa-file-excel d-sm-none"></i><span class="d-none d-sm-inline">匯出 Excel</span><span class="d-sm-none ms-1">匯出</span>
+        </button>
+        <button id="btn-header-add-member" class="btn btn-primary-custom interactive d-none" data-bs-toggle="modal" data-bs-target="#addMemberModal" style="padding: 6px 12px; font-size: 13px; white-space: nowrap;">
+          <span class="d-none d-sm-inline">＋ 新增成員</span>
+          <span class="d-sm-none">＋新增</span>
         </button>
       </div>
     </header>

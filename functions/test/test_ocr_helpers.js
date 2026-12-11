@@ -16,7 +16,12 @@ const {
   resolveAdmissionPart,
   alignNameToMemberBook,
   findDuplicateMember,
-  inferMemberLeader
+  inferMemberLeader,
+  PENDING_ADMISSION_TTL_MS,
+  parsePendingAdmissionDateReply,
+  looksLikeDateAttempt,
+  isCancelPendingAdmissionCmd,
+  isPendingAdmissionActive
 } = require("../ocrHelpers");
 
 let passed = 0;
@@ -194,6 +199,43 @@ test("inferMemberLeader: 優先看第 2 介紹人、本人即組長、繼承介�
     }),
     "和生"
   );
+});
+
+// 10. 方案 A：連寫日期與待補入信日期暫存回覆解析
+test("normalizeAdmissionDate & parsePendingAdmissionDateReply: 支援連寫數字、前綴、@標記與今天", () => {
+  assert.strictEqual(normalizeAdmissionDate("20260315"), "2026-03-15");
+  assert.strictEqual(normalizeAdmissionDate("1150315"), "2026-03-15");
+  assert.strictEqual(normalizeAdmissionDate("20260230"), null);
+
+  const fixedNow = new Date("2026-11-28T01:00:00Z"); // 台北 2026-11-28 09:00
+  assert.strictEqual(parsePendingAdmissionDateReply("2026-03-15", fixedNow), "2026-03-15");
+  assert.strictEqual(parsePendingAdmissionDateReply("115/3/15", fixedNow), "2026-03-15");
+  assert.strictEqual(parsePendingAdmissionDateReply("20260315", fixedNow), "2026-03-15");
+  assert.strictEqual(parsePendingAdmissionDateReply("令和8年3月15日", fixedNow), "2026-03-15");
+  assert.strictEqual(parsePendingAdmissionDateReply("入信日期：115/3/15", fixedNow), "2026-03-15");
+  assert.strictEqual(parsePendingAdmissionDateReply("@Shumei Helper 2026-03-15", fixedNow), "2026-03-15");
+  assert.strictEqual(parsePendingAdmissionDateReply("今天", fixedNow), "2026-11-28");
+  assert.strictEqual(parsePendingAdmissionDateReply("今日", fixedNow), "2026-11-28");
+  assert.strictEqual(parsePendingAdmissionDateReply("2026-02-30", fixedNow), null);
+  assert.strictEqual(parsePendingAdmissionDateReply("淨靈統計", fixedNow), null);
+});
+
+test("looksLikeDateAttempt, isCancelPendingAdmissionCmd & isPendingAdmissionActive: 無效日期、取消指令與 15 分鐘效期", () => {
+  assert.strictEqual(looksLikeDateAttempt("2026-02-30"), true);
+  assert.strictEqual(looksLikeDateAttempt("115/13/45"), true);
+  assert.strictEqual(looksLikeDateAttempt("20260230"), true);
+  assert.strictEqual(looksLikeDateAttempt("淨靈統計"), false);
+
+  assert.strictEqual(isCancelPendingAdmissionCmd("取消"), true);
+  assert.strictEqual(isCancelPendingAdmissionCmd("取消建檔"), true);
+  assert.strictEqual(isCancelPendingAdmissionCmd("@Shumei Helper 取消"), true);
+  assert.strictEqual(isCancelPendingAdmissionCmd("不要取消"), false);
+
+  const now = 1_700_000_000_000;
+  assert.strictEqual(PENDING_ADMISSION_TTL_MS, 15 * 60 * 1000);
+  assert.strictEqual(isPendingAdmissionActive({ name: "王小明", expiresAtMs: now + 60_000 }, now), true);
+  assert.strictEqual(isPendingAdmissionActive({ name: "王小明", expiresAtMs: now - 1 }, now), false);
+  assert.strictEqual(isPendingAdmissionActive({ name: "", expiresAtMs: now + 60_000 }, now), false);
 });
 
 console.log(`\n🎉 全數 ${passed} 項 OCR 輔助工具測試通過！`);

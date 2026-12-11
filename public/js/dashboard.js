@@ -548,9 +548,16 @@ async function loadSeminarsData() {
       if (recent.length === 0) {
         container.innerHTML = '<div class="col-12 text-center py-3 text-muted small">尚無座談會登記資料。</div>';
       } else {
+        const isValidVal = (v) => v && !['未提供', '未指定', '無', 'null'].includes(String(v).trim());
         container.innerHTML = recent.map(s => {
-          const attendees = Array.isArray(s.attendees) ? s.attendees : (typeof s.attendees === 'string' && s.attendees.trim() !== '' && s.attendees !== '無' && s.attendees !== '未提供' ? s.attendees.split(/[,，、\s]+/).filter(Boolean) : []);
-          const memberName = s.memberName || s.member || '未提供';
+          const attendees = Array.isArray(s.attendees) ? s.attendees : (typeof s.attendees === 'string' && isValidVal(s.attendees) ? s.attendees.split(/[,，、\s]+/).filter(Boolean) : []);
+          const memberName = isValidVal(s.memberName) ? s.memberName : (isValidVal(s.member) ? s.member : '');
+          const locationHtml = isValidVal(s.location)
+            ? `<div class="small text-muted" style="font-size: 11px;">📍 ${s.location}</div>`
+            : '';
+          const goalsHtml = isValidVal(s.goals)
+            ? `<div class="small text-info mt-2" style="font-size: 11px;">🎯 目標: ${s.goals}</div>`
+            : '';
           return `
             <div class="col-12 col-md-6 col-lg-3">
               <div class="p-3 rounded h-100" style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08);">
@@ -558,11 +565,9 @@ async function loadSeminarsData() {
                   <strong class="text-success">${s.date || '未指定日期'}</strong>
                   <span class="badge bg-secondary py-0 px-2" style="font-size: 10px;">${attendees.length} 人參加</span>
                 </div>
-                <div class="small text-white fw-bold mb-1">成員：${memberName}</div>
-                <div class="small text-muted" style="font-size: 11px;">
-                  📍 ${s.location || '未提供地點'}
-                </div>
-                ${s.goals ? `<div class="small text-info mt-2" style="font-size: 11px;">🎯 目標: ${s.goals}</div>` : ''}
+                ${memberName ? `<div class="small text-white fw-bold mb-1">成員：${memberName}</div>` : ''}
+                ${locationHtml}
+                ${goalsHtml}
               </div>
             </div>
           `;

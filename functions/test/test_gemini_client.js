@@ -192,7 +192,7 @@ async function runTests() {
   assert.strictEqual(extractInteractionText({}), "");
   passed++;
 
-  // Test 9: normalizeInteractionInput handles string and native Interactions API typed array
+  // Test 9: normalizeInteractionInput wraps content blocks into v1 UserInputStep and preserves existing steps
   assert.strictEqual(normalizeInteractionInput("plain"), "plain");
   assert.deepStrictEqual(
     normalizeInteractionInput([
@@ -201,14 +201,23 @@ async function runTests() {
       { type: "image", data: "WFla", mime_type: "image/png" }
     ]),
     [
-      { type: "text", text: "ocr prompt" },
-      { type: "text", text: "typed text" },
-      { type: "image", data: "WFla", mime_type: "image/png" }
+      {
+        type: "user_input",
+        content: [
+          { type: "text", text: "ocr prompt" },
+          { type: "text", text: "typed text" },
+          { type: "image", data: "WFla", mime_type: "image/png" }
+        ]
+      }
     ]
   );
+  const preWrappedSteps = [
+    { type: "user_input", content: [{ type: "text", text: "already wrapped" }] }
+  ];
+  assert.deepStrictEqual(normalizeInteractionInput(preWrappedSteps), preWrappedSteps);
   passed++;
 
-  // Test 10: ADMISSION_OCR_CONFIG & ACTIVITY_CREATE_CONFIG pass thinking_level, temperature, and response_format
+  // Test 10: ADMISSION_OCR_CONFIG & ACTIVITY_CREATE_CONFIG pass thinking_level, temperature, response_format, and UserInputStep input
   {
     const recorded = [];
     const mockClient = {
@@ -229,6 +238,15 @@ async function runTests() {
       { ...ADMISSION_OCR_CONFIG, retryDelayMs: 0 }
     );
     await callGeminiSafe(mockClient, "create activity", noopLogger, { ...ACTIVITY_CREATE_CONFIG, retryDelayMs: 0 });
+    assert.deepStrictEqual(recorded[0].input, [
+      {
+        type: "user_input",
+        content: [
+          { type: "text", text: "ocr" },
+          { type: "image", data: "base64==", mime_type: "image/jpeg" }
+        ]
+      }
+    ]);
     assert.strictEqual(recorded[0].generation_config.thinking_level, "low");
     assert.strictEqual(recorded[0].generation_config.temperature, 0);
     assert.strictEqual(recorded[0].response_format.type, "text");
