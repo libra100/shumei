@@ -12,6 +12,15 @@ const GEMINI_MODEL_FALLBACK_ORDER = [
 ];
 
 /**
+ * Fast fallback order for lightweight text/JSON LINE commands (1-2s typical latency).
+ */
+const GEMINI_FAST_MODEL_FALLBACK_ORDER = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
+  "gemini-4-hydrogen"
+];
+
+/**
  * Creates a GoogleGenAI client instance from an API key.
  * @param {string} apiKey
  * @returns {GoogleGenAI}
@@ -110,6 +119,7 @@ async function callGeminiSafe(aiClient, promptOrParts, logger, options = null, t
   const thinkingLevel = opts.thinkingLevel || "low";
   const responseFormat = opts.responseFormat || null;
   const retryDelayMs = typeof opts.retryDelayMs === "number" ? opts.retryDelayMs : 800;
+  const effectiveTimeoutMs = typeof opts.timeoutMs === "number" ? opts.timeoutMs : timeoutMs;
   const normalizedInput = normalizeInteractionInput(promptOrParts);
 
   let lastError = null;
@@ -140,8 +150,8 @@ async function callGeminiSafe(aiClient, promptOrParts, logger, options = null, t
       const startTime = Date.now();
       const timeoutPromise = new Promise((_, reject) => {
         timerId = setTimeout(() => {
-          reject(new Error(`ETIMEDOUT: Model ${modelName} timed out after ${timeoutMs}ms`));
-        }, timeoutMs);
+          reject(new Error(`ETIMEDOUT: Model ${modelName} timed out after ${effectiveTimeoutMs}ms`));
+        }, effectiveTimeoutMs);
       });
 
       const interaction = await Promise.race([
@@ -221,6 +231,8 @@ const ADMISSION_OCR_CONFIG = {
 };
 
 const JYOREI_LOG_CONFIG = {
+  models: GEMINI_FAST_MODEL_FALLBACK_ORDER,
+  timeoutMs: 15000,
   thinkingLevel: "low",
   responseFormat: {
     type: "text",
@@ -246,6 +258,8 @@ const JYOREI_LOG_CONFIG = {
 };
 
 const LINEAGE_QUERY_CONFIG = {
+  models: GEMINI_FAST_MODEL_FALLBACK_ORDER,
+  timeoutMs: 15000,
   thinkingLevel: "low",
   responseFormat: {
     type: "text",
@@ -266,6 +280,8 @@ const LINEAGE_QUERY_CONFIG = {
 };
 
 const SEMINAR_PARSE_CONFIG = {
+  models: GEMINI_FAST_MODEL_FALLBACK_ORDER,
+  timeoutMs: 15000,
   thinkingLevel: "low",
   responseFormat: {
     type: "text",
@@ -289,6 +305,8 @@ const SEMINAR_PARSE_CONFIG = {
 };
 
 const ACTIVITY_CREATE_CONFIG = {
+  models: GEMINI_FAST_MODEL_FALLBACK_ORDER,
+  timeoutMs: 15000,
   thinkingLevel: "medium",
   responseFormat: {
     type: "text",
@@ -323,6 +341,8 @@ const ACTIVITY_CREATE_CONFIG = {
 };
 
 const ACTIVITY_ASSIGN_CONFIG = {
+  models: GEMINI_FAST_MODEL_FALLBACK_ORDER,
+  timeoutMs: 15000,
   thinkingLevel: "low",
   responseFormat: {
     type: "text",
@@ -389,6 +409,7 @@ const SEED_PHOTO_RECOGNIZE_CONFIG = {
 
 module.exports = {
   GEMINI_MODEL_FALLBACK_ORDER,
+  GEMINI_FAST_MODEL_FALLBACK_ORDER,
   createGeminiClient,
   normalizeInteractionInput,
   extractInteractionText,

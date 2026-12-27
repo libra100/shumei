@@ -9,7 +9,7 @@ const { matchEditorLineUser } = require("./activityReminders");
 const DATE_PATTERN = /(?:\d{4}\s*[\/\-年]\s*)?\d{1,2}\s*[\/\-月]\s*\d{1,2}\s*日?/;
 const EXPLICIT_ASSIGN_PREFIX = /^(?:設定負責人|指定負責人|指派負責人|設定活動負責人|指定活動負責人|指派活動負責人|更新負責人|變更負責人|負責人設定)(?:[\s:：\n]|$)/;
 const EXPLICIT_ASSIGN_PHRASE = /(?:設定|指定|指派|更新|變更|改為|補上|補填).*負責人|負責人(?:設定|指定|指派|改為|更新為|為|是)/;
-const EXPLICIT_CREATE_PREFIX = /^(?:新增活動|發布活動|發佈活動|登錄活動|登記活動|建立活動|排入活動|活動登錄|活動登記|活動排程|下月活動安排|本月活動安排)(?:[\s:：\n]|$)/;
+const EXPLICIT_CREATE_PREFIX = /^(?:新增活動|發布活動|發佈活動|登錄活動|登記活動|建立活動|排入活動|活動登錄|活動登記|活動排程|下月活動安排|本月活動安排|(?:\d{1,2}月(?:份)?)?(?:活動|行程|日程)(?:登錄|登記|排程|安排))(?:[\s:：\n]|$)/;
 const EXPLICIT_CREATE_PHRASE = /(?:新增|發布|發佈|登錄|登記|建立|排入|安排)(?:下個?月|本月)?(?:的)?(?:活動|行程|日程)/;
 const ACTIVITY_QUERY_ONLY = /^(?:活動|活動查詢|查詢活動|近期活動|活動日程|本月活動|下月活動|活動清單|活動負責人)$/;
 const SEMINAR_NOTE_EXCLUSION = /(?:座談會?(?:紀錄|心得|登記)|(?:跟|與)[^\s，。,、]{1,8}座談)/;
@@ -118,39 +118,43 @@ function normalizeDateTimeForActivity(dateStr, timeStr, taipeiDate) {
     return null;
   }
 
-  // 解析時間
-  let hour = 9;
-  let minute = 0;
+  const mm = String(month).padStart(2, "0");
+  const dd = String(day).padStart(2, "0");
+
+  // 解析時間：僅在有明確提供時間時才附加 THH:mm，否則僅回傳日期 YYYY-MM-DD
   const rawTime = String(timeStr || embeddedTime || "").trim();
-  if (rawTime) {
+  if (rawTime && rawTime !== "null" && rawTime !== "未提供" && rawTime !== "待定") {
     const isPM = /下午|晚上|PM/i.test(rawTime);
     const isAM = /上午|早上|AM/i.test(rawTime);
     const colonMatch = rawTime.match(/(\d{1,2})\s*[:：]\s*(\d{2})/);
     const zhMatch = rawTime.match(/(\d{1,2})\s*[點時](?:\s*(\d{1,2})\s*分?|半)?/);
 
-    if (colonMatch) {
-      hour = parseInt(colonMatch[1], 10);
-      minute = parseInt(colonMatch[2], 10);
-    } else if (zhMatch) {
-      hour = parseInt(zhMatch[1], 10);
-      if (rawTime.includes("半")) {
-        minute = 30;
-      } else if (zhMatch[2]) {
-        minute = parseInt(zhMatch[2], 10);
+    if (colonMatch || zhMatch) {
+      let hour = 0;
+      let minute = 0;
+      if (colonMatch) {
+        hour = parseInt(colonMatch[1], 10);
+        minute = parseInt(colonMatch[2], 10);
+      } else {
+        hour = parseInt(zhMatch[1], 10);
+        if (rawTime.includes("半")) {
+          minute = 30;
+        } else if (zhMatch[2]) {
+          minute = parseInt(zhMatch[2], 10);
+        }
+      }
+
+      if (isPM && hour >= 1 && hour < 12) hour += 12;
+      if (isAM && hour === 12) hour = 0;
+      if (hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59) {
+        const hh = String(hour).padStart(2, "0");
+        const min = String(minute).padStart(2, "0");
+        return `${year}-${mm}-${dd}T${hh}:${min}`;
       }
     }
-
-    if (isPM && hour >= 1 && hour < 12) hour += 12;
-    if (isAM && hour === 12) hour = 0;
-    if (hour < 0 || hour > 23) hour = 9;
-    if (minute < 0 || minute > 59) minute = 0;
   }
 
-  const mm = String(month).padStart(2, "0");
-  const dd = String(day).padStart(2, "0");
-  const hh = String(hour).padStart(2, "0");
-  const min = String(minute).padStart(2, "0");
-  return `${year}-${mm}-${dd}T${hh}:${min}`;
+  return `${year}-${mm}-${dd}`;
 }
 
 /**

@@ -67,6 +67,11 @@ const {
   isCancelPendingAdmissionCmd,
   isPendingAdmissionActive
 } = require("./ocrHelpers");
+const {
+  syncDutyCalendarToFirestore,
+  sendUpcomingDutyReminders,
+  formatDutyScheduleReply
+} = require("./dutyCalendarSync");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -266,6 +271,7 @@ exports.processLineEvent = onMessagePublished(
     const userMessage = event.message.text || "";
     const replyToken = event.replyToken;
     const userId = event.source ? event.source.userId : null;
+    const groupId = event.source ? (event.source.groupId || event.source.roomId || null) : null;
     const sourceType = event.source ? event.source.type : "user";
     const isPrivateChat = sourceType === "user";
 
@@ -281,6 +287,9 @@ exports.processLineEvent = onMessagePublished(
     const isGenericStatsCmd = /^(?:統計|查詢統計|統計查詢|查看統計|統計結果|各項統計)$/.test(userMessage.trim());
     const isEditorAuthCmd = /^(?:幹部認證|綁定幹部|編輯認證)\s+(\S+)\s+(.+)$/.test(userMessage.trim());
     const isEditorListCmd = /^(?:編輯人員名單|幹部名單|查看編輯人員)$/.test(userMessage.trim());
+    const isBindLeaderGroupCmd = /^(?:@shumei\s+helper\s+)?(?:綁定小組長群組|設定小組長群組|綁定青年部小組長群組|綁定通知群組)$/i.test(userMessage.trim());
+    const isDutySyncCmd = /^(?:@shumei\s+helper\s+)?(?:同步值班表|更新值班表|同步行事曆)$/i.test(userMessage.trim());
+    const isDutyQueryCmd = /^(?:@shumei\s+helper\s+)?(?:值班|值宿|值班表|值宿表|近期值班|本週值班|本月值班|今日值班|今天誰值班|誰值班|我的值班)$/i.test(userMessage.trim());
     const isJyoreiKeyword = /淨靈|施光|御光|jyorei/i.test(userMessage);
     const isLineageKeyword = /介紹人|世話人|組長|下線|靈線|電話|住址|地址/.test(userMessage);
     const isSeminarKeyword = /登記|紀錄|座談|回報/.test(userMessage);
@@ -292,7 +301,7 @@ exports.processLineEvent = onMessagePublished(
       (/^(?:我希望|希望能|能不能|可不可以|可以請小助理|希望小助理|許願)/.test(userMessage.trim()) && userMessage.trim().length >= 4);
 
     // 個人對話 (1對1) 或圖片一律處理；群組或聊天室則需標記機器人、命中關鍵字或疑似回覆待補入信日期
-    const isOriginallyForBot = isPrivateChat || isTagged || isGenericStatsCmd || isEditorAuthCmd || isEditorListCmd || isJyoreiKeyword || isLineageKeyword || isSeminarKeyword || isActivityCmd || isActivityAssignCmd || isActivityCreateCmd || isFeedbackCmd || isFeedbackQueryCmd || isImage;
+    const isOriginallyForBot = isPrivateChat || isTagged || isGenericStatsCmd || isEditorAuthCmd || isEditorListCmd || isBindLeaderGroupCmd || isDutySyncCmd || isDutyQueryCmd || isJyoreiKeyword || isLineageKeyword || isSeminarKeyword || isActivityCmd || isActivityAssignCmd || isActivityCreateCmd || isFeedbackCmd || isFeedbackQueryCmd || isImage;
     const isPendingAdmissionReplyCandidate = !isImage && Boolean(userId) && (
       parsePendingAdmissionDateReply(userMessage) !== null ||
       isCancelPendingAdmissionCmd(userMessage) ||
@@ -314,7 +323,14 @@ exports.processLineEvent = onMessagePublished(
       logger.error("Failed to get user profile", e);
     }
 
-    logger.info(`[LineEvent] From ${userName} (${userId || "unknown"}), type=${sourceType}, isImage=${isImage}, text="${userMessage.slice(0, 80)}"`);
+    logger.info(`[LineEvent] From ${userName} (${userId || "unknown"}), type=${sourceType}, groupId=${groupId || "none"}, isImage=${isImage}, text="${userMessage.slice(0, 80)}"`);
+
+    // 1 對 1 私聊立即顯示 LINE 輸入中載入動畫（非阻塞），讓使用者知道小助理正在處理
+    if (isPrivateChat && userId && typeof client.showLoadingAnimation === "function") {
+      client.showLoadingAnimation({ chatId: userId, loadingSeconds: 60 }).catch((loadErr) => {
+        logger.warn("[LINE] showLoadingAnimation failed", loadErr && loadErr.message);
+      });
+    }
 
     const genAI = createGeminiClient(geminiApiKey.value());
     const nowStr = new Date().toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false });
@@ -473,6 +489,124 @@ exports.processLineEvent = onMessagePublished(
           messages: [{ type: "text", text: "認證過程發生錯誤，請稍後再試。" }]
         });
         return;
+      }
+    }
+
+    if (isBindLeaderGroupCmd) {
+      if (isPrivateChat || !groupId) {
+        await replyOrPushMessage(client, {
+          replyToken,
+          userId,
+          isPrivateChat,
+          logger,
+          messages: [{ type: "text", text: "💡 請在「青年部小組長群組」中輸入：\n@Shumei Helper 綁定小組長群組\n\n綁定後，活動通知就會自動以精簡三行格式發送至該群組，並同時私訊完整提醒給小組長！" }]
+        });
+        return;
+      }
+      const authStatus = await checkEditorPermission(userId);
+      if (!authStatus.isEditor) {
+        await client.replyMessage({
+          replyToken,
+          messages: [{ type: "text", text: "🔒 綁定通知群組僅限已認證幹部操作。請先在私聊輸入「幹部認證 [密碼] [您的姓名]」。" }]
+        });
+        return;
+      }
+      try {
+        await db.collection("info").doc("line_groups").set({
+          leaderGroupId: groupId,
+          updatedBy: authStatus.editorName || userName,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+        await client.replyMessage({
+          replyToken,
+          messages: [{
+            type: "text",
+            text: "✅ 已綁定此群組為「青年部小組長活動通知群組」！\n\n之後本群組只會收到精簡版通知，例如：\n📌 活動名稱：光之餐桌\n📅 活動時間：2026-12-27\n📍 集合地點：台中\n\n（完整籌備細節會以 1 對 1 私訊發送給已綁定 LINE 的小組長。）"
+          }]
+        });
+        return;
+      } catch (err) {
+        logger.error("Error binding leader group", err);
+        await client.replyMessage({
+          replyToken,
+          messages: [{ type: "text", text: "綁定群組時發生錯誤，請稍後再試。" }]
+        });
+        return;
+      }
+    }
+
+    if (isDutySyncCmd) {
+      const authStatus = await checkEditorPermission(userId);
+      if (!authStatus.isEditor) {
+        await replyOrPushMessage(client, {
+          replyToken,
+          userId,
+          isPrivateChat,
+          logger,
+          messages: [{ type: "text", text: "🔒 手動同步值班表僅限已認證幹部操作。" }]
+        });
+        return;
+      }
+      try {
+        const syncRes = await syncDutyCalendarToFirestore({ db, logger });
+        await replyOrPushMessage(client, {
+          replyToken,
+          userId,
+          isPrivateChat,
+          logger,
+          messages: [{
+            type: "text",
+            text: `✅ 已從 Google 共享行事曆完成同步！\n\n🛎️ 值班／值宿班表：${syncRes.dutyShiftsCount} 筆\n📅 全天祭典／集會：${syncRes.calendarEventsCount} 筆\n\n🔗 查看完整值班表：\nhttps://shumei-2025.web.app/scheduling/duty.html`
+          }]
+        });
+        return;
+      } catch (err) {
+        logger.error("Error syncing duty calendar via LINE", err);
+        await replyOrPushMessage(client, {
+          replyToken,
+          userId,
+          isPrivateChat,
+          logger,
+          messages: [{ type: "text", text: "同步值班行事曆時發生錯誤，請稍後再試。" }]
+        });
+        return;
+      }
+    }
+
+    if (isDutyQueryCmd) {
+      try {
+        const todayTaipei = getTaipeiDate();
+        const todayStr = `${todayTaipei.year}-${String(todayTaipei.month).padStart(2, "0")}-${String(todayTaipei.day).padStart(2, "0")}`;
+        const shiftsSnap = await db.collection("duty_shifts").get();
+        const shifts = [];
+        shiftsSnap.forEach((doc) => {
+          const d = doc.data() || {};
+          if (d.date && d.staffName) shifts.push(d);
+        });
+        shifts.sort((a, b) => `${a.date} ${a.startTime || ""}`.localeCompare(`${b.date} ${b.startTime || ""}`));
+
+        const q = userMessage.trim();
+        let filtered = shifts.filter(s => s.date >= todayStr);
+        let header = "🛎️【秀明近期值宿／值班表】";
+        if (q.includes("今日") || q.includes("今天")) {
+          filtered = shifts.filter(s => s.date === todayStr);
+          header = `🛎️【今日值班 ${todayStr}】`;
+        } else if (q.includes("我的")) {
+          const authStatus = await checkEditorPermission(userId);
+          const targetName = authStatus.editorName || userName;
+          filtered = filtered.filter(s => s.staffName && (targetName.includes(s.staffName) || s.staffName.includes(targetName)));
+          header = `🛎️【${targetName} 近期值班表】`;
+        }
+        await replyOrPushMessage(client, {
+          replyToken,
+          userId,
+          isPrivateChat,
+          logger,
+          messages: [{ type: "text", text: formatDutyScheduleReply(filtered, header) }]
+        });
+        return;
+      } catch (err) {
+        logger.error("Error querying duty shifts via LINE", err);
       }
     }
 
@@ -749,11 +883,6 @@ exports.processLineEvent = onMessagePublished(
           return;
         }
         const editorLabel = authStatus.editorName ? `${authStatus.editorName} (LINE)` : `${userName} (LINE)`;
-        if (isPrivateChat && userId && typeof client.showLoadingAnimation === "function") {
-          client.showLoadingAnimation({ chatId: userId, loadingSeconds: 60 }).catch((loadErr) => {
-            logger.warn("[LINE] showLoadingAnimation failed", loadErr && loadErr.message);
-          });
-        }
         const blobClient = new messagingApi.MessagingApiBlobClient({ channelAccessToken: lineChannelAccessToken.value() });
         const stream = await blobClient.getMessageContent(event.message.id);
         const chunks = [];
@@ -1040,6 +1169,268 @@ exports.processLineEvent = onMessagePublished(
           }).catch(e => logger.error("Error sending error reply", e));
         }
         return;
+      }
+    }
+
+    // ==========================================
+    // 功能一點五：LINE 補設定／變更既有活動負責人 & 直接回覆登錄活動日期 (優先於淨靈關鍵字，避免「百淨靈」等活動名稱被淨靈打卡攔截)
+    // ==========================================
+    if (isActivityAssignCmd && !isImage) {
+      const authStatus = await checkEditorPermission(userId);
+      if (!authStatus.isEditor) {
+        await replyOrPushMessage(client, {
+          replyToken,
+          userId,
+          isPrivateChat,
+          logger,
+          messages: [{
+            type: "text",
+            text: "🔒 設定／變更活動負責人僅限已認證之幹部操作。\n請先於 1 對 1 私聊中輸入：「幹部認證 [密碼] [您的姓名]」完成綁定。"
+          }]
+        });
+        return;
+      }
+
+      try {
+        const todayTaipei = getTaipeiDate();
+        const [eventsList, editorsDoc, memberSnap] = await Promise.all([
+          getAllEventsFromDatabase(db, logger),
+          db.collection("info").doc("editors").get().catch(() => null),
+          db.collection("member").get().catch(() => null)
+        ]);
+        const editorsData = (editorsDoc && editorsDoc.exists) ? (editorsDoc.data() || {}) : {};
+        const memberDocs = [];
+        if (memberSnap && !memberSnap.empty) {
+          memberSnap.forEach(doc => {
+            const d = doc.data() || {};
+            if (d.name) memberDocs.push({ id: doc.id, ...d });
+          });
+        }
+
+        const assignPrompt = `
+現在的台北時間是：${nowStr}（西元 ${todayTaipei.year} 年 ${todayTaipei.month} 月 ${todayTaipei.day} 日）
+請分析以下訊息，擷取幹部想「補設定／變更負責人」的目標活動名稱、日期（如有）以及負責人姓名。
+若未指定年份，11~12 月面對 1~2 月請推算為 ${todayTaipei.year + 1} 年，其餘為 ${todayTaipei.year} 年。
+
+使用者訊息：
+"${userMessage}"
+`;
+        const aiRes = await callGeminiSafe(genAI, assignPrompt, logger, ACTIVITY_ASSIGN_CONFIG);
+        const parsed = parseGeminiJson(aiRes.text);
+
+        if (parsed && parsed.isAssignResponsible && parsed.responsiblePerson) {
+          const matchedEvent = matchTargetActivity(
+            eventsList,
+            parsed.targetTitle || "",
+            parsed.targetDate || "",
+            todayTaipei
+          );
+
+          if (!matchedEvent) {
+            await replyOrPushMessage(client, {
+              replyToken,
+              userId,
+              isPrivateChat,
+              logger,
+              messages: [{
+                type: "text",
+                text: `🤔 找不到符合「${parsed.targetTitle || parsed.targetDate || "該條件"}」的公開活動。\n請先輸入「近期活動」確認活動名稱與日期後，再輸入：\n設定負責人 [活動名稱或日期] [負責人姓名]`
+              }]
+            });
+            return;
+          }
+
+          const { responsiblePerson, resolvedList } = resolveActivityResponsiblePersons(
+            parsed.responsiblePerson,
+            editorsData,
+            memberDocs
+          );
+
+          const evtId = matchedEvent.id;
+          const updatePayload = {
+            responsiblePerson,
+            updatedAt: new Date().toISOString()
+          };
+          await Promise.all([
+            db.collection("activities_events").doc(evtId).set(updatePayload, { merge: true }),
+            db.collection("events").doc(evtId).set(updatePayload, { merge: true })
+          ]);
+
+          const evtData = matchedEvent.data || {};
+          const leaderDisplay = resolvedList.length > 0
+            ? resolvedList.map(l => l.isBound ? `✅ ${l.name} (已綁定 LINE)` : `⏳ ${l.name} (尚未綁定 LINE)`).join("、")
+            : responsiblePerson;
+
+          let replyMsg = `✅ 已成功更新活動負責人！\n\n`;
+          replyMsg += `📌 活動名稱：${evtData.title || evtId}\n`;
+          if (evtData.startTime) replyMsg += `📅 活動時間：${String(evtData.startTime).replace("T", " ")}\n`;
+          replyMsg += `👤 指定負責人：${leaderDisplay}\n\n`;
+          replyMsg += `🔔 系統將於活動前自動提醒已綁定 LINE 的負責人！`;
+          replyMsg = appendModelTag(replyMsg, aiRes.usedModel);
+
+          await replyOrPushMessage(client, {
+            replyToken,
+            userId,
+            isPrivateChat,
+            logger,
+            messages: [{ type: "text", text: replyMsg.trim() }]
+          });
+          return;
+        }
+
+        await replyOrPushMessage(client, {
+          replyToken,
+          userId,
+          isPrivateChat,
+          logger,
+          messages: [{
+            type: "text",
+            text: (parsed && parsed.reply) || "請提供活動名稱（或日期）與負責人姓名，例如：\n設定負責人 12/5 種子交換會 松恩"
+          }]
+        });
+        return;
+      } catch (err) {
+        logger.error("Error assigning activity responsible person:", err);
+        await replyOrPushMessage(client, {
+          replyToken,
+          userId,
+          isPrivateChat,
+          logger,
+          messages: [{ type: "text", text: getFriendlyErrorMessage(err, "general") }]
+        });
+        return;
+      }
+    }
+
+    if (isActivityCreateCmd && !isImage) {
+      const authStatus = await checkEditorPermission(userId);
+      const isExplicitCreateCmd = /^(?:新增活動|發布活動|發佈活動|登錄活動|登記活動|建立活動|排入活動|活動登錄|活動登記|(?:\d{1,2}月(?:份)?)?(?:活動|行程|日程)(?:登錄|登記|排程|安排))/.test(userMessage.trim());
+      if (!authStatus.isEditor) {
+        if (isExplicitCreateCmd) {
+          await replyOrPushMessage(client, {
+            replyToken,
+            userId,
+            isPrivateChat,
+            logger,
+            messages: [{
+              type: "text",
+              text: "🔒 發布／登錄活動日程僅限已認證之幹部操作。\n請先於 1 對 1 私聊中輸入：「幹部認證 [密碼] [您的姓名]」完成綁定後即可直接回覆登錄活動！"
+            }]
+          });
+          return;
+        }
+      } else {
+        try {
+          const todayTaipei = getTaipeiDate();
+          const [editorsDoc, memberSnap] = await Promise.all([
+            db.collection("info").doc("editors").get().catch(() => null),
+            db.collection("member").get().catch(() => null)
+          ]);
+          const editorsData = (editorsDoc && editorsDoc.exists) ? (editorsDoc.data() || {}) : {};
+          const memberDocs = [];
+          if (memberSnap && !memberSnap.empty) {
+            memberSnap.forEach(doc => {
+              const d = doc.data() || {};
+              if (d.name) memberDocs.push({ id: doc.id, ...d });
+            });
+          }
+
+          const activityPrompt = `
+現在的台北時間是：${nowStr}（西元 ${todayTaipei.year} 年 ${todayTaipei.month} 月 ${todayTaipei.day} 日）
+發話者是已認證幹部：「${authStatus.editorName || userName}」
+
+請分析以下訊息，判斷幹部是否正在「登錄／發布一筆或多筆活動日期」（例如回覆每月 26 日活動籌備提醒，提供下個月的活動日期、名稱、地點或負責人）。
+
+規則：
+1. 若包含一筆或多筆活動排程（例如多行日期與活動名稱），請全部擷取進 events 陣列，isActivityCreate 設為 true。
+   ⚠️ 若同一行出現多個日期省略月份（例如「12/4、12、24百淨靈」代表 12/4、12/12、12/24 三場，「12/13、30奉仕隊」代表 12/13、12/30 兩場），請務必拆分成多筆獨立的 event 物件，每筆的 date 僅填單一 YYYY-MM-DD（不可填多個日期）。
+2. date 必須換算為 YYYY-MM-DD（若目前為 11~12 月而活動在 1~2 月，年份請推算為 ${todayTaipei.year + 1} 年；若訊息寫跨日如 12/5-12/6，date 填開始日 12/5 並在 desc 備註結束日）。
+3. time 請換算為 24 小時制 HH:mm（若未提及時間填 null）。
+4. category 僅能從 ["研修營隊", "青年座談", "自然農法", "特別集會"] 中選最貼切的一項。
+5. 若發話者沒明確說負責人，responsiblePerson 填 null（不要亂猜）。
+6. 如果這段話只是閒聊、提問或個人座談會心得紀錄，請將 isActivityCreate 設為 false、events 設為 []。
+
+使用者訊息：
+"${userMessage}"
+`;
+
+          const aiRes = await callGeminiSafe(genAI, activityPrompt, logger, ACTIVITY_CREATE_CONFIG);
+          const parsed = parseGeminiJson(aiRes.text);
+
+          if (parsed && parsed.isActivityCreate && Array.isArray(parsed.events) && parsed.events.length > 0) {
+            const createdResults = [];
+            for (let i = 0; i < parsed.events.length; i++) {
+              const built = buildActivityEventRecord(parsed.events[i], {
+                taipeiDate: todayTaipei,
+                editorsData,
+                memberDocs,
+                index: i
+              });
+              if (!built) continue;
+
+              const { eventRecord, resolvedLeaders } = built;
+              await Promise.all([
+                db.collection("activities_events").doc(eventRecord.id).set(eventRecord),
+                db.collection("events").doc(eventRecord.id).set(eventRecord)
+              ]);
+              createdResults.push({ eventRecord, resolvedLeaders });
+            }
+
+            if (createdResults.length > 0) {
+              let replyMsg = `🎉 已透過 LINE 成功登錄 ${createdResults.length} 場活動！\n\n`;
+              createdResults.forEach(({ eventRecord, resolvedLeaders }, idx) => {
+                const displayTime = eventRecord.startTime.replace("T", " ");
+                const leaderDisplay = resolvedLeaders.length > 0
+                  ? resolvedLeaders.map(l => l.isBound ? `✅ ${l.name} (已綁定 LINE)` : `⏳ ${l.name} (尚未綁定 LINE)`).join("、")
+                  : "⚠️ 尚未指定負責人";
+                replyMsg += `${idx + 1}. 【${eventRecord.category}】${eventRecord.title}\n`;
+                replyMsg += `   📅 時間：${displayTime}\n`;
+                replyMsg += `   📍 地點：${eventRecord.location}\n`;
+                replyMsg += `   👤 負責人：${leaderDisplay}\n`;
+                if (eventRecord.desc) {
+                  replyMsg += `   📝 備註：${eventRecord.desc}\n`;
+                }
+                replyMsg += `\n`;
+              });
+              replyMsg += `🔔 系統將於活動前自動提醒已綁定 LINE 的負責人！\n💡 若尚未指定負責人，之後可隨時回覆「設定負責人 活動名稱 姓名」補上。\n🔗 查看與管理活動：\nhttps://shumei-2025.web.app/activities/events.html`;
+              replyMsg = appendModelTag(replyMsg, aiRes.usedModel);
+
+              await replyOrPushMessage(client, {
+                replyToken,
+                userId,
+                isPrivateChat,
+                logger,
+                messages: [{ type: "text", text: replyMsg.trim() }]
+              });
+              return;
+            }
+          }
+
+          // 若幹部明確輸入「登錄活動」但缺少必要日期或名稱，給予清楚格式範例
+          if (isExplicitCreateCmd) {
+            const hint = (parsed && parsed.reply)
+              ? parsed.reply
+              : "📅 請提供活動的「日期」與「名稱」，支援一次輸入多場喔！\n\n💡 範例：\n登錄活動\n12/5 10:00 2026全國種子交換會 客家公園 負責人松恩\n12/13 14:00 青年座談 台北會館 負責人惠雯";
+            await replyOrPushMessage(client, {
+              replyToken,
+              userId,
+              isPrivateChat,
+              logger,
+              messages: [{ type: "text", text: hint }]
+            });
+            return;
+          }
+        } catch (err) {
+          logger.error("Error handling LINE activity creation:", err);
+          await replyOrPushMessage(client, {
+            replyToken,
+            userId,
+            isPrivateChat,
+            logger,
+            messages: [{ type: "text", text: getFriendlyErrorMessage(err, "general") }]
+          });
+          return;
+        }
       }
     }
 
@@ -1428,244 +1819,6 @@ exports.processLineEvent = onMessagePublished(
         return;
       } catch (err) {
         logger.error("Error fetching seminar stats", err);
-      }
-    }
-
-    // ==========================================
-    // 功能四點三：LINE 補設定／變更既有活動負責人
-    // ==========================================
-    if (isActivityAssignCmd && !isImage) {
-      const authStatus = await checkEditorPermission(userId);
-      if (!authStatus.isEditor) {
-        await client.replyMessage({
-          replyToken,
-          messages: [{
-            type: "text",
-            text: "🔒 設定／變更活動負責人僅限已認證之幹部操作。\n請先於 1 對 1 私聊中輸入：「幹部認證 [密碼] [您的姓名]」完成綁定。"
-          }]
-        });
-        return;
-      }
-
-      try {
-        const todayTaipei = getTaipeiDate();
-        const [eventsList, editorsDoc, memberSnap] = await Promise.all([
-          getAllEventsFromDatabase(db, logger),
-          db.collection("info").doc("editors").get().catch(() => null),
-          db.collection("member").get().catch(() => null)
-        ]);
-        const editorsData = (editorsDoc && editorsDoc.exists) ? (editorsDoc.data() || {}) : {};
-        const memberDocs = [];
-        if (memberSnap && !memberSnap.empty) {
-          memberSnap.forEach(doc => {
-            const d = doc.data() || {};
-            if (d.name) memberDocs.push({ id: doc.id, ...d });
-          });
-        }
-
-        const assignPrompt = `
-現在的台北時間是：${nowStr}（西元 ${todayTaipei.year} 年 ${todayTaipei.month} 月 ${todayTaipei.day} 日）
-請分析以下訊息，擷取幹部想「補設定／變更負責人」的目標活動名稱、日期（如有）以及負責人姓名。
-若未指定年份，11~12 月面對 1~2 月請推算為 ${todayTaipei.year + 1} 年，其餘為 ${todayTaipei.year} 年。
-
-使用者訊息：
-"${userMessage}"
-`;
-        const aiRes = await callGeminiSafe(genAI, assignPrompt, logger, ACTIVITY_ASSIGN_CONFIG);
-        const parsed = parseGeminiJson(aiRes.text);
-
-        if (parsed && parsed.isAssignResponsible && parsed.responsiblePerson) {
-          const matchedEvent = matchTargetActivity(
-            eventsList,
-            parsed.targetTitle || "",
-            parsed.targetDate || "",
-            todayTaipei
-          );
-
-          if (!matchedEvent) {
-            await client.replyMessage({
-              replyToken,
-              messages: [{
-                type: "text",
-                text: `🤔 找不到符合「${parsed.targetTitle || parsed.targetDate || "該條件"}」的公開活動。\n請先輸入「近期活動」確認活動名稱與日期後，再輸入：\n設定負責人 [活動名稱或日期] [負責人姓名]`
-              }]
-            });
-            return;
-          }
-
-          const { responsiblePerson, resolvedList } = resolveActivityResponsiblePersons(
-            parsed.responsiblePerson,
-            editorsData,
-            memberDocs
-          );
-
-          const evtId = matchedEvent.id;
-          const updatePayload = {
-            responsiblePerson,
-            updatedAt: new Date().toISOString()
-          };
-          await Promise.all([
-            db.collection("activities_events").doc(evtId).set(updatePayload, { merge: true }),
-            db.collection("events").doc(evtId).set(updatePayload, { merge: true })
-          ]);
-
-          const evtData = matchedEvent.data || {};
-          const leaderDisplay = resolvedList.length > 0
-            ? resolvedList.map(l => l.isBound ? `✅ ${l.name} (已綁定 LINE)` : `⏳ ${l.name} (尚未綁定 LINE)`).join("、")
-            : responsiblePerson;
-
-          let replyMsg = `✅ 已成功更新活動負責人！\n\n`;
-          replyMsg += `📌 活動名稱：${evtData.title || evtId}\n`;
-          if (evtData.startTime) replyMsg += `📅 活動時間：${String(evtData.startTime).replace("T", " ")}\n`;
-          replyMsg += `👤 指定負責人：${leaderDisplay}\n\n`;
-          replyMsg += `🔔 系統將於活動前自動提醒已綁定 LINE 的負責人！`;
-          replyMsg = appendModelTag(replyMsg, aiRes.usedModel);
-
-          await client.replyMessage({
-            replyToken,
-            messages: [{ type: "text", text: replyMsg.trim() }]
-          });
-          return;
-        }
-
-        await client.replyMessage({
-          replyToken,
-          messages: [{
-            type: "text",
-            text: (parsed && parsed.reply) || "請提供活動名稱（或日期）與負責人姓名，例如：\n設定負責人 12/5 種子交換會 松恩"
-          }]
-        });
-        return;
-      } catch (err) {
-        logger.error("Error assigning activity responsible person:", err);
-        await client.replyMessage({
-          replyToken,
-          messages: [{ type: "text", text: getFriendlyErrorMessage(err, "general") }]
-        });
-        return;
-      }
-    }
-
-    // ==========================================
-    // 功能四點四：LINE 直接回覆登錄活動日期與負責人 (支援單筆與多筆批次)
-    // ==========================================
-    if (isActivityCreateCmd && !isImage) {
-      const authStatus = await checkEditorPermission(userId);
-      if (!authStatus.isEditor) {
-        const isExplicitCreate = /^(?:新增活動|發布活動|發佈活動|登錄活動|登記活動|建立活動|排入活動|活動登錄|活動登記)/.test(userMessage.trim());
-        if (isExplicitCreate) {
-          await client.replyMessage({
-            replyToken,
-            messages: [{
-              type: "text",
-              text: "🔒 發布／登錄活動日程僅限已認證之幹部操作。\n請先於 1 對 1 私聊中輸入：「幹部認證 [密碼] [您的姓名]」完成綁定後即可直接回覆登錄活動！"
-            }]
-          });
-          return;
-        }
-      } else {
-        try {
-          const todayTaipei = getTaipeiDate();
-          const [editorsDoc, memberSnap] = await Promise.all([
-            db.collection("info").doc("editors").get().catch(() => null),
-            db.collection("member").get().catch(() => null)
-          ]);
-          const editorsData = (editorsDoc && editorsDoc.exists) ? (editorsDoc.data() || {}) : {};
-          const memberDocs = [];
-          if (memberSnap && !memberSnap.empty) {
-            memberSnap.forEach(doc => {
-              const d = doc.data() || {};
-              if (d.name) memberDocs.push({ id: doc.id, ...d });
-            });
-          }
-
-          const activityPrompt = `
-現在的台北時間是：${nowStr}（西元 ${todayTaipei.year} 年 ${todayTaipei.month} 月 ${todayTaipei.day} 日）
-發話者是已認證幹部：「${authStatus.editorName || userName}」
-
-請分析以下訊息，判斷幹部是否正在「登錄／發布一筆或多筆活動日期」（例如回覆每月 26 日活動籌備提醒，提供下個月的活動日期、名稱、地點或負責人）。
-
-規則：
-1. 若包含一筆或多筆活動排程（例如多行日期與活動名稱），請全部擷取進 events 陣列，isActivityCreate 設為 true。
-   ⚠️ 若同一行出現多個日期省略月份（例如「12/4、12、24百淨靈」代表 12/4、12/12、12/24 三場，「12/13、30奉仕隊」代表 12/13、12/30 兩場），請務必拆分成多筆獨立的 event 物件，每筆的 date 僅填單一 YYYY-MM-DD（不可填多個日期）。
-2. date 必須換算為 YYYY-MM-DD（若目前為 11~12 月而活動在 1~2 月，年份請推算為 ${todayTaipei.year + 1} 年；若訊息寫跨日如 12/5-12/6，date 填開始日 12/5 並在 desc 備註結束日）。
-3. time 請換算為 24 小時制 HH:mm（若未提及時間填 null）。
-4. category 僅能從 ["研修營隊", "青年座談", "自然農法", "特別集會"] 中選最貼切的一項。
-5. 若發話者沒明確說負責人，responsiblePerson 填 null（不要亂猜）。
-6. 如果這段話只是閒聊、提問或個人座談會心得紀錄，請將 isActivityCreate 設為 false、events 設為 []。
-
-使用者訊息：
-"${userMessage}"
-`;
-
-          const aiRes = await callGeminiSafe(genAI, activityPrompt, logger, ACTIVITY_CREATE_CONFIG);
-          const parsed = parseGeminiJson(aiRes.text);
-
-          if (parsed && parsed.isActivityCreate && Array.isArray(parsed.events) && parsed.events.length > 0) {
-            const createdResults = [];
-            for (let i = 0; i < parsed.events.length; i++) {
-              const built = buildActivityEventRecord(parsed.events[i], {
-                taipeiDate: todayTaipei,
-                editorsData,
-                memberDocs,
-                index: i
-              });
-              if (!built) continue;
-
-              const { eventRecord, resolvedLeaders } = built;
-              await Promise.all([
-                db.collection("activities_events").doc(eventRecord.id).set(eventRecord),
-                db.collection("events").doc(eventRecord.id).set(eventRecord)
-              ]);
-              createdResults.push({ eventRecord, resolvedLeaders });
-            }
-
-            if (createdResults.length > 0) {
-              let replyMsg = `🎉 已透過 LINE 成功登錄 ${createdResults.length} 場活動！\n\n`;
-              createdResults.forEach(({ eventRecord, resolvedLeaders }, idx) => {
-                const displayTime = eventRecord.startTime.replace("T", " ");
-                const leaderDisplay = resolvedLeaders.length > 0
-                  ? resolvedLeaders.map(l => l.isBound ? `✅ ${l.name} (已綁定 LINE)` : `⏳ ${l.name} (尚未綁定 LINE)`).join("、")
-                  : "⚠️ 尚未指定負責人";
-                replyMsg += `${idx + 1}. 【${eventRecord.category}】${eventRecord.title}\n`;
-                replyMsg += `   📅 時間：${displayTime}\n`;
-                replyMsg += `   📍 地點：${eventRecord.location}\n`;
-                replyMsg += `   👤 負責人：${leaderDisplay}\n`;
-                if (eventRecord.desc) {
-                  replyMsg += `   📝 備註：${eventRecord.desc}\n`;
-                }
-                replyMsg += `\n`;
-              });
-              replyMsg += `🔔 系統將於活動前自動提醒已綁定 LINE 的負責人！\n💡 若尚未指定負責人，之後可隨時回覆「設定負責人 活動名稱 姓名」補上。\n🔗 查看與管理活動：\nhttps://shumei-2025.web.app/activities/events.html`;
-              replyMsg = appendModelTag(replyMsg, aiRes.usedModel);
-
-              await client.replyMessage({
-                replyToken,
-                messages: [{ type: "text", text: replyMsg.trim() }]
-              });
-              return;
-            }
-          }
-
-          // 若幹部明確輸入「登錄活動」但缺少必要日期或名稱，給予清楚格式範例
-          if (/^(?:新增活動|發布活動|發佈活動|登錄活動|登記活動|建立活動|排入活動|活動登錄|活動登記)/.test(userMessage.trim())) {
-            const hint = (parsed && parsed.reply)
-              ? parsed.reply
-              : "📅 請提供活動的「日期」與「名稱」，支援一次輸入多場喔！\n\n💡 範例：\n登錄活動\n12/5 10:00 2026全國種子交換會 客家公園 負責人松恩\n12/13 14:00 青年座談 台北會館 負責人惠雯";
-            await client.replyMessage({
-              replyToken,
-              messages: [{ type: "text", text: hint }]
-            });
-            return;
-          }
-        } catch (err) {
-          logger.error("Error handling LINE activity creation:", err);
-          await client.replyMessage({
-            replyToken,
-            messages: [{ type: "text", text: getFriendlyErrorMessage(err, "general") }]
-          });
-          return;
-        }
       }
     }
 
@@ -2274,4 +2427,34 @@ exports.getNextSeedSeq = seedExchangeEndpoints.getNextSeedSeq;
 exports.batchUploadSeeds = seedExchangeEndpoints.batchUploadSeeds;
 exports.getMySeedHistory = seedExchangeEndpoints.getMySeedHistory;
 exports.recognizeSeedPhoto = seedExchangeEndpoints.recognizeSeedPhoto;
+
+// ==========================================
+// 14. 每日 08:00 台北時間自動同步 Google 共享行事曆「秀明(值宿值班表)」並推播個人值班提醒
+// ==========================================
+exports.dailyDutyCalendarSync = onSchedule(
+  {
+    schedule: "0 8 * * *",
+    timeZone: "Asia/Taipei",
+    region: "asia-east1",
+    secrets: [lineChannelAccessToken]
+  },
+  async () => {
+    logger.info("Executing dailyDutyCalendarSync daily at 08:00 Taipei time...");
+    try {
+      const syncRes = await syncDutyCalendarToFirestore({ db, logger });
+      logger.info("[DutySync] Daily sync completed:", {
+        dutyShiftsCount: syncRes.dutyShiftsCount,
+        calendarEventsCount: syncRes.calendarEventsCount
+      });
+
+      const client = new messagingApi.MessagingApiClient({
+        channelAccessToken: lineChannelAccessToken.value()
+      });
+      const reminderRes = await sendUpcomingDutyReminders({ db, client, dryRun: false, logger });
+      logger.info("[DutyReminder] Daily duty reminders summary:", reminderRes);
+    } catch (err) {
+      logger.error("Error executing dailyDutyCalendarSync:", err);
+    }
+  }
+);
 

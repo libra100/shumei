@@ -498,6 +498,17 @@ https://shumei-2025.web.app/activities/events.html
 }
 
 /**
+ * 組合「青年部小組長群組」精簡版活動提醒（僅保留名稱、時間、集合地點三行）
+ * @param {Object} evt
+ * @param {Object} parsedEvent
+ * @returns {string}
+ */
+function buildGroupActivityReminderMessage(evt, parsedEvent) {
+  const loc = evt.location || '神慈秀明會';
+  return `📌 活動名稱：${evt.title || '秀明活動'}\n📅 活動時間：${parsedEvent.displayStr}\n📍 集合地點：${loc}`;
+}
+
+/**
  * 組合「負責人尚未綁定 LINE 備援提醒 (給管理員/幹部)」LINE 訊息
  * @param {Object} evt
  * @param {Object} parsedEvent
@@ -746,15 +757,18 @@ async function sendUpcomingActivityReminders({ db, client, dryRun = false, force
   const todayTaipei = getTaipeiDate(forceDate || new Date());
   logger.info(`[ActivityReminder] Checking upcoming activities for Taipei date: ${todayTaipei.year}-${todayTaipei.month}-${todayTaipei.day}`);
 
-  // 1. 讀取所有活動資料與幹部清單
-  const [eventsList, editorsSnap, adminsSnap] = await Promise.all([
+  // 1. 讀取所有活動資料、幹部清單與群組設定
+  const [eventsList, editorsSnap, adminsSnap, lineGroupsSnap] = await Promise.all([
     getAllEventsFromDatabase(db, logger),
     db.collection('info').doc('editors').get().catch(() => null),
-    db.collection('info').doc('admins').get().catch(() => null)
+    db.collection('info').doc('admins').get().catch(() => null),
+    db.collection('info').doc('line_groups').get().catch(() => null)
   ]);
 
   const editorsData = editorsSnap && editorsSnap.exists ? editorsSnap.data() : {};
   const adminsData = adminsSnap && adminsSnap.exists ? adminsSnap.data() : {};
+  const lineGroupsData = lineGroupsSnap && lineGroupsSnap.exists ? lineGroupsSnap.data() : {};
+  const leaderGroupId = (typeof lineGroupsData?.leaderGroupId === 'string') ? lineGroupsData.leaderGroupId.trim() : '';
   const editorsMap = editorsData.editors || {};
   const lineUserIdToName = editorsData.lineUserIdToName || {};
   const { boundCadres, boundAdmins } = getActiveBoundCadresAndAdmins(editorsData, adminsData);
@@ -876,6 +890,29 @@ async function sendUpcomingActivityReminders({ db, client, dryRun = false, force
       }
     }
 
+    // 情境 C：若已設定「青年部小組長群組」(info/line_groups.leaderGroupId)，額外發送精簡三行通知至群組
+    if (leaderGroupId) {
+      const groupMsg = buildGroupActivityReminderMessage(evt, parsed);
+      if (dryRun) {
+        notificationsForThisEvent.push({
+          recipient: '青年部小組長群組',
+          type: 'leader_group_summary',
+          groupId: leaderGroupId,
+          status: 'dry_run'
+        });
+        totalMessagesSent++;
+      } else {
+        const res = await safePushMessage(client, leaderGroupId, groupMsg, logger);
+        if (res.success) {
+          totalMessagesSent++;
+          notificationsForThisEvent.push({ recipient: '青年部小組長群組', type: 'leader_group_summary', groupId: leaderGroupId, status: 'sent' });
+        } else {
+          totalFailures++;
+          notificationsForThisEvent.push({ recipient: '青年部小組長群組', type: 'leader_group_summary', groupId: leaderGroupId, status: 'failed', error: res.error });
+        }
+      }
+    }
+
     // 更新活動文件上的 remindersSent 清單，確保不重複提醒
     // 只有在至少一封提醒發送成功時，或是 dryRun 模擬時才標記
     const anySentSuccessfully = notificationsForThisEvent.some(n => n.status === 'sent' || n.status === 'dry_run');
@@ -947,6 +984,7 @@ module.exports = {
   getActiveBoundCadresAndAdmins,
   buildMonthlyPlanningMessage,
   buildUpcomingActivityMessage,
+  buildGroupActivityReminderMessage,
   buildUnboundFallbackMessage,
   buildUnassignedLeaderFallbackMessage,
   getAllEventsFromDatabase,

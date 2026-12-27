@@ -53,6 +53,10 @@ rules_version = '2';
 //     Fields: items (list<string>, <= 100), description (string, <= 500), updatedAt (timestamp)
 //     Access: isSignedIn() read, isEditableAdmin() write
 //
+// 11a. Document: info/line_groups
+//      Fields: leaderGroupId (string, <= 128), updatedBy (string, <= 200), updatedAt (timestamp)
+//      Access: isCadre() read, isEditableAdmin() write (also written by Cloud Functions Admin SDK)
+//
 // 12. Collection: member/{docId} (Contains Member PII)
 //     Fields: name (string, required, 1..100), guide (list, <= 20), sewajin (string, <= 100),
 //             adress (string, <= 300), tel (string, <= 50), phone (string, <= 50),
@@ -287,6 +291,16 @@ rules_version = '2';
 //     Fields: Written by Cloud Functions Admin SDK
 //     Access: isCadre() read, client write denied
 //
+// 26. Collection: duty_shifts/{docId}
+//     Fields: id (string, <= 128), uid (string, <= 256), staffName (string, required, 1..100),
+//             rawSummary (string, <= 200), date (string, required, 1..32), startTime (string, <= 32),
+//             endDate (string, <= 32), endTime (string, <= 32), isOvernight (bool),
+//             shiftType (string, '值班'|'值宿'), desc (string, <= 5000), location (string, <= 300),
+//             source (string, <= 64), calendarId (string, <= 256), remindersSent (list, <= 50),
+//             createdAt (timestamp|string, <= 64, immutable), updatedAt (timestamp|string, <= 64)
+//     Access: isSignedIn() read, isEditableAdmin() create/update/delete
+//             (synced from Google Calendar by Cloud Functions Admin SDK)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -483,6 +497,40 @@ service cloud.firestore {
       return isOptionalList(data, 'items', 100) &&
         isOptionalString(data, 'description', 0, 500) &&
         isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidLineGroups(data) {
+      return hasOnlyAllowedFields(['leaderGroupId', 'updatedBy', 'updatedAt']) &&
+        isOptionalString(data, 'leaderGroupId', 0, 128) &&
+        isOptionalString(data, 'updatedBy', 0, 200) &&
+        isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidDutyShift(data) {
+      return hasRequiredFields(['staffName', 'date']) &&
+        hasOnlyAllowedFields([
+          'id', 'uid', 'staffName', 'rawSummary', 'date', 'startTime',
+          'endDate', 'endTime', 'isOvernight', 'shiftType', 'desc',
+          'location', 'source', 'calendarId', 'remindersSent',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isOptionalString(data, 'id', 0, 128) &&
+        isOptionalString(data, 'uid', 0, 256) &&
+        isValidString(data.staffName, 1, 100) &&
+        isOptionalString(data, 'rawSummary', 0, 200) &&
+        isValidString(data.date, 1, 32) &&
+        isOptionalString(data, 'startTime', 0, 32) &&
+        isOptionalString(data, 'endDate', 0, 32) &&
+        isOptionalString(data, 'endTime', 0, 32) &&
+        isOptionalBool(data, 'isOvernight') &&
+        (!('shiftType' in data) || data.shiftType in ['值班', '值宿']) &&
+        isOptionalString(data, 'desc', 0, 5000) &&
+        isOptionalString(data, 'location', 0, 300) &&
+        isOptionalString(data, 'source', 0, 64) &&
+        isOptionalString(data, 'calendarId', 0, 256) &&
+        isOptionalList(data, 'remindersSent', 50) &&
+        isOptionalTimestampOrDateStr(data, 'createdAt') &&
+        isOptionalTimestampOrDateStr(data, 'updatedAt');
     }
 
     function isValidMember(data) {
@@ -1228,6 +1276,12 @@ service cloud.firestore {
       allow delete: if isEditableAdmin();
     }
 
+    match /info/line_groups {
+      allow read: if isCadre();
+      allow create, update: if isEditableAdmin() && isValidLineGroups(request.resource.data);
+      allow delete: if isEditableAdmin();
+    }
+
     // --- Youth Member PII ---
 
     match /member/{docId} {
@@ -1628,6 +1682,15 @@ service cloud.firestore {
     match /notification_logs/{docId} {
       allow read: if isCadre();
       allow write: if false;
+    }
+
+    match /duty_shifts/{docId} {
+      allow read: if isSignedIn();
+      allow create: if isEditableAdmin() && isValidDutyShift(request.resource.data);
+      allow update: if isEditableAdmin() &&
+        isValidDutyShift(request.resource.data) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isEditableAdmin();
     }
 
     // --- Default Deny Catch-All ---

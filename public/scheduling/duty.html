@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-TW" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>值宿／值班表 - 神慈秀明會</title>
+  <link rel="icon" href="/logo.png" type="image/png" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.1/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+  <script src="https://www.gstatic.com/firebasejs/10.6.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.6.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.6.0/firebase-firestore-compat.js"></script>
+  <style>
+    :root {
+      --duty-bg: #0b1120;
+      --duty-card: rgba(255, 255, 255, 0.06);
+      --duty-border: rgba(255, 255, 255, 0.12);
+      --duty-text: #f8fafc;
+      --duty-muted: #94a3b8;
+      --duty-accent: #00F3FF;
+    }
+    html[data-theme="light"] {
+      --duty-bg: #f1f5f9;
+      --duty-card: rgba(255, 255, 255, 0.78);
+      --duty-border: rgba(15, 23, 42, 0.12);
+      --duty-text: #0f172a;
+      --duty-muted: #475569;
+      --duty-accent: #0284c7;
+    }
+    body {
+      background: var(--duty-bg);
+      color: var(--duty-text);
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+      min-height: 100vh;
+      transition: background 0.3s ease, color 0.3s ease;
+    }
+    .duty-card {
+      background: var(--duty-card);
+      border: 1px solid var(--duty-border);
+      backdrop-filter: blur(15px);
+      -webkit-backdrop-filter: blur(15px);
+      border-radius: 16px;
+      padding: 16px;
+      transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s ease, border-color 0.2s ease;
+    }
+    .duty-card:hover {
+      transform: scale(1.02);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+    }
+    .duty-card:active {
+      transform: scale(0.98);
+      border-color: #00F3FF;
+      box-shadow: 0 0 10px rgba(0, 243, 255, 0.5);
+    }
+    .badge-overnight {
+      background: rgba(99, 102, 241, 0.22);
+      color: #a5b4fc;
+      border: 1px solid rgba(99, 102, 241, 0.45);
+    }
+    html[data-theme="light"] .badge-overnight {
+      color: #4338ca;
+      background: rgba(99, 102, 241, 0.14);
+    }
+    .badge-day {
+      background: rgba(16, 185, 129, 0.2);
+      color: #6ee7b7;
+      border: 1px solid rgba(16, 185, 129, 0.4);
+    }
+    html[data-theme="light"] .badge-day {
+      color: #047857;
+      background: rgba(16, 185, 129, 0.14);
+    }
+    .skeleton-bar {
+      height: 76px;
+      border-radius: 16px;
+      background: linear-gradient(90deg, rgba(148,163,184,0.12) 25%, rgba(148,163,184,0.24) 50%, rgba(148,163,184,0.12) 75%);
+      background-size: 200% 100%;
+      animation: shimmer 2s infinite linear;
+    }
+    @keyframes shimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+    .filter-btn.active {
+      background: #0f766e;
+      color: #fff;
+      border-color: #0f766e;
+    }
+  </style>
+</head>
+<body>
+  <div class="container py-4" style="max-width: 960px;">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+      <div>
+        <h1 class="h4 mb-1 fw-bold">🛎️ 秀明值宿／值班表</h1>
+        <div class="small" style="color: var(--duty-muted);">自動同步自 Google 共享行事曆（每日 08:00 更新並私訊提醒已綁定人員）</div>
+      </div>
+      <div class="d-flex align-items-center gap-2">
+        <button id="theme-toggle" class="btn btn-sm btn-outline-secondary rounded-pill px-3" type="button">☀️ 淺色</button>
+        <a href="/scheduling/" class="btn btn-sm btn-outline-info rounded-pill px-3">排程與值班台</a>
+        <a href="/activities/events.html" class="btn btn-sm btn-outline-light rounded-pill px-3">活動行事曆</a>
+      </div>
+    </div>
+
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+      <div class="btn-group btn-group-sm" role="group">
+        <button type="button" class="btn btn-outline-secondary filter-btn active" data-filter="upcoming">近期班表</button>
+        <button type="button" class="btn btn-outline-secondary filter-btn" data-filter="overnight">僅值宿</button>
+        <button type="button" class="btn btn-outline-secondary filter-btn" data-filter="all">全部紀錄</button>
+      </div>
+      <input id="search-input" type="search" class="form-control form-control-sm" style="max-width: 220px;" placeholder="搜尋值班人員姓名..." />
+    </div>
+
+    <div id="duty-list" class="row g-3">
+      <div class="col-12 col-md-6"><div class="skeleton-bar"></div></div>
+      <div class="col-12 col-md-6"><div class="skeleton-bar"></div></div>
+    </div>
+    <div id="duty-status" class="small mt-4 text-center" style="color: var(--duty-muted);"></div>
+  </div>
+
+  <script>
+    firebase.initializeApp({
+      apiKey: 'AIzaSyA8KmjgG2SWv2XVTlqMcxxa2PbljlX7ueU',
+      authDomain: 'shumei-2025.firebaseapp.com',
+      databaseURL: 'https://shumei-2025.firebaseio.com',
+      projectId: 'shumei-2025'
+    });
+    const db = firebase.firestore();
+    const auth = firebase.auth();
+
+    let allShifts = [];
+    let currentFilter = 'upcoming';
+
+    const themeBtn = document.getElementById('theme-toggle');
+    const savedTheme = localStorage.getItem('SHUMEI_THEME') || 'dark';
+    document.documentElement.setAttribute('data-theme', savedTheme);
+    themeBtn.textContent = savedTheme === 'dark' ? '☀️ 淺色' : '🌙 深色';
+    themeBtn.addEventListener('click', () => {
+      const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      localStorage.setItem('SHUMEI_THEME', next);
+      themeBtn.textContent = next === 'dark' ? '☀️ 淺色' : '🌙 深色';
+    });
+
+    function getTaipeiToday() {
+      return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    }
+
+    function escapeHtml(s) {
+      return String(s || '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    }
+
+    function renderShifts() {
+      const container = document.getElementById('duty-list');
+      const statusEl = document.getElementById('duty-status');
+      const q = (document.getElementById('search-input').value || '').trim().toLowerCase();
+      const today = getTaipeiToday();
+
+      let list = allShifts.slice();
+      if (currentFilter === 'upcoming') {
+        list = list.filter(s => (s.date || '') >= today);
+      } else if (currentFilter === 'overnight') {
+        list = list.filter(s => s.isOvernight === true);
+      }
+      if (q) {
+        list = list.filter(s => String(s.staffName || '').toLowerCase().includes(q) || String(s.date || '').includes(q));
+      }
+
+      if (list.length === 0) {
+        container.innerHTML = `<div class="col-12 text-center py-5" style="color: var(--duty-muted);">目前沒有符合條件的值班紀錄。</div>`;
+      } else {
+        container.innerHTML = list.map((s) => {
+          const badgeClass = s.isOvernight ? 'badge-overnight' : 'badge-day';
+          const badgeText = s.isOvernight ? '🌙 值宿' : '☀️ 值班';
+          const timeStr = s.startTime && s.endTime
+            ? `${escapeHtml(s.startTime)} - ${escapeHtml(s.endTime)}${s.isOvernight ? '（隔日）' : ''}`
+            : escapeHtml(s.startTime || '');
+          return `
+            <div class="col-12 col-md-6">
+              <div class="duty-card h-100">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                  <strong class="fs-6">${escapeHtml(s.staffName)}</strong>
+                  <span class="badge rounded-pill ${badgeClass}">${badgeText}</span>
+                </div>
+                <div class="small mb-1">📅 ${escapeHtml(s.date)} ${timeStr ? `<span class="ms-2">⏰ ${timeStr}</span>` : ''}</div>
+                <div class="small" style="color: var(--duty-muted);">📍 ${escapeHtml(s.location || '神慈秀明會')}</div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+      statusEl.textContent = `共顯示 ${list.length} 筆（總計 ${allShifts.length} 筆同步資料）`;
+    }
+
+    document.querySelectorAll('.filter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentFilter = btn.dataset.filter;
+        renderShifts();
+      });
+    });
+    document.getElementById('search-input').addEventListener('input', renderShifts);
+
+    async function loadShifts() {
+      try {
+        const snap = await db.collection('duty_shifts').get();
+        const rows = [];
+        snap.forEach(d => rows.push({ id: d.id, ...d.data() }));
+        rows.sort((a, b) => `${a.date || ''} ${a.startTime || ''}`.localeCompare(`${b.date || ''} ${b.startTime || ''}`));
+        allShifts = rows;
+        renderShifts();
+      } catch (err) {
+        document.getElementById('duty-list').innerHTML = `<div class="col-12 text-center py-4 text-warning">讀取值班表失敗：${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    auth.onAuthStateChanged((user) => {
+      if (!user) {
+        document.getElementById('duty-list').innerHTML = `<div class="col-12 text-center py-5">請先<a href="/index.html" class="ms-1">登入系統</a>後查看值班表。</div>`;
+        return;
+      }
+      loadShifts();
+    });
+  </script>
+</body>
+</html>

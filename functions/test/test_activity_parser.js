@@ -30,10 +30,13 @@ function runTest(name, fn) {
 
 console.log("🧪 開始執行 LINE 活動日期登錄解析單元測試...\n");
 
-runTest("isActivityCreateIntent: 明確「登錄活動 / 新增活動」指令（私聊與群組皆觸發）", () => {
+runTest("isActivityCreateIntent: 明確「登錄活動 / 新增活動 / 12月活動登錄」指令（私聊與群組皆觸發）", () => {
   assert.strictEqual(isActivityCreateIntent("登錄活動 12/5 10:00 種子交換會 客家公園 負責人松恩", false), true);
   assert.strictEqual(isActivityCreateIntent("新增活動：12/13 青年座談 14:00 台北會館", false), true);
   assert.strictEqual(isActivityCreateIntent("安排下月活動\n12/5 種子交換會", true), true);
+  const decMsg = "12月活動登錄\n12/4、12、24百淨靈\n12/13、30奉仕隊\n12/18市集—士林\n12/25市集—雙連\n12/27光之餐桌—台中";
+  assert.strictEqual(isActivityCreateIntent(decMsg, true), true);
+  assert.strictEqual(isActivityCreateIntent(decMsg, false), true);
 });
 
 runTest("isActivityCreateIntent: 私聊直接回覆 26 日提醒（多筆日期行程列表）", () => {
@@ -61,7 +64,8 @@ runTest("normalizeDateTimeForActivity: 支援標準 ISO、中文月日、無年�
   const novRef = { year: 2026, month: 11, day: 26 };
   assert.strictEqual(normalizeDateTimeForActivity("2026-12-05", "10:00", novRef), "2026-12-05T10:00");
   assert.strictEqual(normalizeDateTimeForActivity("12/5", "下午2點半", novRef), "2026-12-05T14:30");
-  assert.strictEqual(normalizeDateTimeForActivity("12月13日", "", novRef), "2026-12-13T09:00");
+  assert.strictEqual(normalizeDateTimeForActivity("12月13日", "", novRef), "2026-12-13");
+  assert.strictEqual(normalizeDateTimeForActivity("12/27", "null", novRef), "2026-12-27");
   // 11 月底規劃隔年 1 月活動應自動推算為 2027
   assert.strictEqual(normalizeDateTimeForActivity("1/10", "09:30", novRef), "2027-01-10T09:30");
   assert.strictEqual(normalizeDateTimeForActivity("無效日期", "10:00", novRef), null);

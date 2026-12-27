@@ -22,6 +22,7 @@ const {
   getActiveBoundCadresAndAdmins,
   buildMonthlyPlanningMessage,
   buildUpcomingActivityMessage,
+  buildGroupActivityReminderMessage,
   buildUnboundFallbackMessage,
   buildUnassignedLeaderFallbackMessage,
   getAllEventsFromDatabase,
@@ -678,6 +679,96 @@ async function runAllTests() {
     assert.strictEqual(result.totalMessagesSent, 0);
     // 關鍵驗證：因為推送失敗，不應更新 remindersSent
     assert.strictEqual(setCalled, false);
+  });
+
+  // -------------------------------------------------------------
+  // 13. 青年部小組長群組精簡三行通知 + 私訊完整版併行測試
+  // -------------------------------------------------------------
+  await test('buildGroupActivityReminderMessage & sendUpcomingActivityReminders: 小組長私訊完整版、群組發送精簡三行', async () => {
+    const mockEvt = {
+      id: 'evt_dining_dec',
+      title: '光之餐桌',
+      startTime: '2026-12-27T09:00',
+      location: '台中',
+      responsiblePerson: '松恩',
+      remindersSent: []
+    };
+    const parsed = parseEventDateTime(mockEvt);
+    const groupText = buildGroupActivityReminderMessage(mockEvt, parsed);
+    assert.strictEqual(
+      groupText,
+      '📌 活動名稱：光之餐桌\n📅 活動時間：2026-12-27 09:00\n📍 集合地點：台中'
+    );
+
+    const sent = [];
+    const mockClient = {
+      pushMessage: async ({ to, messages }) => {
+        sent.push({ to, text: messages[0].text });
+      }
+    };
+    const mockDb = {
+      collection: (name) => {
+        if (name === 'activities_events') {
+          return {
+            get: async () => ({
+              forEach: (cb) => {
+                cb({ id: mockEvt.id, ref: { set: async () => {} }, data: () => mockEvt });
+              }
+            })
+          };
+        }
+        if (name === 'info') {
+          return {
+            doc: (docId) => ({
+              get: async () => {
+                if (docId === 'editors') {
+                  return {
+                    exists: true,
+                    data: () => ({
+                      editors: {
+                        '蔡松恩': { name: '蔡松恩', alias: '松恩', lineUserId: 'U_SONGEN', active: true }
+                      }
+                    })
+                  };
+                }
+                if (docId === 'line_groups') {
+                  return {
+                    exists: true,
+                    data: () => ({ leaderGroupId: 'C_LEADER_GROUP_123' })
+                  };
+                }
+                return { exists: false, data: () => ({}) };
+              }
+            })
+          };
+        }
+        return { get: async () => ({ forEach: () => {} }), add: async () => {} };
+      }
+    };
+
+    const res = await sendUpcomingActivityReminders({
+      db: mockDb,
+      client: mockClient,
+      dryRun: false,
+      forceDate: '2026-12-25T08:30:00+08:00'
+    });
+
+    assert.strictEqual(res.activitiesNotifiedCount, 1);
+    assert.strictEqual(sent.length, 2);
+
+    const privateMsg = sent.find(m => m.to === 'U_SONGEN');
+    const groupMsg = sent.find(m => m.to === 'C_LEADER_GROUP_123');
+    assert.ok(privateMsg && privateMsg.text.includes('秀明活動即將舉行提醒'));
+    assert.ok(groupMsg && groupMsg.text === '📌 活動名稱：光之餐桌\n📅 活動時間：2026-12-27 09:00\n📍 集合地點：台中');
+
+    // 未登記時間的活動僅顯示日期，不補 09:00 / 00:00
+    const dateOnlyEvt = { title: '奉仕隊', startTime: '2026-12-30', location: '神慈秀明會' };
+    const dateOnlyParsed = parseEventDateTime(dateOnlyEvt);
+    assert.strictEqual(dateOnlyParsed.displayStr, '2026-12-30');
+    assert.strictEqual(
+      buildGroupActivityReminderMessage(dateOnlyEvt, dateOnlyParsed),
+      '📌 活動名稱：奉仕隊\n📅 活動時間：2026-12-30\n📍 集合地點：神慈秀明會'
+    );
   });
 
   console.log(`\n🎉 全部 ${passedTests} 項單元測試順利通過！`);
