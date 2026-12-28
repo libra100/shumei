@@ -132,51 +132,43 @@ async function submitLeaderPassword(event) {
   };
 
   try {
-    // 優先使用後端 Cloud Function 驗證並簽發具備 { cadre: true, canEdit: true } Claims 之 Custom Token
-    let verifiedByServer = false;
+    // 嚴格透過後端 Cloud Function 驗證並簽發具備 { cadre: true, canEdit: true } Claims 之 Custom Token
+    let resp;
     try {
-      const resp = await fetch(`${FUNCTIONS_BASE_URL}/verifyCadrePassword`, {
+      resp = await fetch(`${FUNCTIONS_BASE_URL}/verifyCadrePassword`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ password: entered })
       });
-      if (resp.status === 403) {
-        const errData = await resp.json().catch(() => ({}));
-        setErrorUI(errData.error || '密碼錯誤，請重新確認後再試');
-        return;
-      }
-      if (resp.ok) {
-        const data = await resp.json();
-        if (data && data.ok && data.customToken) {
-          isHandlingGoogleBindRedirect = true;
-          await auth.signInWithCustomToken(data.customToken);
-          verifiedByServer = true;
-        }
-      }
     } catch (cfErr) {
-      console.warn("Cloud Function 驗證連線失敗，切換至相容備援模式:", cfErr);
+      console.error("幹部驗證服務連線失敗:", cfErr);
+      setErrorUI('無法連線至幹部驗證服務，請確認網路連線後再試');
+      return;
     }
 
-    if (!verifiedByServer) {
-      let validPass = 'shumei567sty';
-      try {
-        const doc = await db.collection('info').doc('set').get();
-        if (doc.exists && doc.data().pass) {
-          validPass = String(doc.data().pass);
-        }
-      } catch (fetchErr) {
-        console.warn("讀取線上密碼失敗，使用預設幹部密碼驗證:", fetchErr);
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      let fallbackMsg = '驗證失敗，請稍後再試';
+      if (resp.status === 400) {
+        fallbackMsg = '請輸入有效的幹部管理密碼';
+      } else if (resp.status === 401 || resp.status === 403) {
+        fallbackMsg = '幹部密碼錯誤，請重新確認後再試';
+      } else if (resp.status === 429) {
+        fallbackMsg = '密碼驗證失敗次數過多，已暫時鎖定，請稍後再試';
+      } else if (resp.status === 503) {
+        fallbackMsg = '伺服器尚未完成幹部密碼驗證設定或暫時無法讀取，請聯絡管理員';
       }
-
-      if (entered !== validPass) {
-        setErrorUI('密碼錯誤，請重新確認後再試');
-        return;
-      }
-
-      if (!auth.currentUser) {
-        await auth.signInAnonymously();
-      }
+      setErrorUI(data.error || fallbackMsg);
+      return;
     }
+
+    if (!data || !data.ok || !data.customToken) {
+      setErrorUI(data.error || '伺服器未回傳有效的登入憑證，請聯絡管理員');
+      return;
+    }
+
+    isHandlingGoogleBindRedirect = true;
+    await auth.signInWithCustomToken(data.customToken);
 
     setLeaderSessionFlags({ canEdit: true, cadreName: '幹部 (密碼登入)' });
 
@@ -337,10 +329,10 @@ async function submitGoogleCadreBinding(event) {
   if (alertEl) alertEl.classList.add('d-none');
 
   try {
-    let boundResult = null;
+    const idToken = await user.getIdToken();
+    let resp;
     try {
-      const idToken = await user.getIdToken();
-      const resp = await fetch(`${FUNCTIONS_BASE_URL}/bindCadreGoogle`, {
+      resp = await fetch(`${FUNCTIONS_BASE_URL}/bindCadreGoogle`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -348,100 +340,49 @@ async function submitGoogleCadreBinding(event) {
         },
         body: JSON.stringify({ password, name: inputName })
       });
-      if (resp.status === 403 || resp.status === 400 || resp.status === 401) {
-        const errData = await resp.json().catch(() => ({}));
-        setBindError(errData.error || '驗證失敗，請確認密碼與帳號設定');
-        return;
-      }
-      if (resp.ok) {
-        const data = await resp.json();
-        if (data && data.ok) {
-          boundResult = data;
-          // 強制刷新 Token 以取得最新的 Custom Claims
-          await user.getIdToken(true);
-        }
-      }
     } catch (cfErr) {
-      console.warn("bindCadreGoogle Cloud Function 未就緒，嘗試本地備援寫入:", cfErr);
+      console.error("bindCadreGoogle 驗證服務連線失敗:", cfErr);
+      setBindError('無法連線至幹部綁定驗證服務，請確認網路連線後再試');
+      return;
     }
 
-    if (!boundResult) {
-      // 備援寫入流程 (適用於 Functions 尚未部署時之平滑過渡)
-      let validPass = 'shumei567sty';
-      try {
-        const setDoc = await db.collection('info').doc('set').get();
-        if (setDoc.exists && setDoc.data().pass) {
-          validPass = String(setDoc.data().pass);
-        }
-      } catch (_) {}
-
-      if (password !== validPass) {
-        setBindError('幹部認證密碼錯誤，請重新確認');
-        return;
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      let fallbackMsg = '幹部綁定驗證失敗，請稍後再試';
+      if (resp.status === 400) {
+        fallbackMsg = '請完整輸入有效的姓名與幹部認證密碼';
+      } else if (resp.status === 401) {
+        fallbackMsg = 'Google 登入憑證已失效，請重新登入後再試';
+      } else if (resp.status === 403) {
+        fallbackMsg = '幹部密碼錯誤，請重新確認後再試';
+      } else if (resp.status === 429) {
+        fallbackMsg = '驗證失敗次數過多，已暫時鎖定，請稍後再試';
+      } else if (resp.status === 503) {
+        fallbackMsg = '伺服器尚未完成幹部密碼驗證設定或暫時無法讀取，請聯絡管理員';
       }
-
-      const emailLower = user.email.trim().toLowerCase();
-      const [youthDoc, editorsDoc, adminsDoc] = await Promise.all([
-        db.collection('info').doc('youth').get().catch(() => null),
-        db.collection('info').doc('editors').get().catch(() => null),
-        db.collection('info').doc('admins').get().catch(() => null)
-      ]);
-
-      const youthLeaders = (youthDoc && youthDoc.exists && Array.isArray(youthDoc.data().leader)) ? youthDoc.data().leader : [];
-      const existingEditors = (editorsDoc && editorsDoc.exists) ? (editorsDoc.data() || {}) : {};
-      const existingAdmins = (adminsDoc && adminsDoc.exists && Array.isArray(adminsDoc.data().emails)) ? adminsDoc.data().emails : [];
-      let editorList = Array.isArray(existingEditors.editorList) ? [...existingEditors.editorList] : [...youthLeaders];
-      const editorsMap = { ...(existingEditors.editors || {}) };
-      const emailToName = { ...(existingEditors.emailToName || {}) };
-
-      const matchedKey = Object.keys(editorsMap).find(k => k === inputName || k.includes(inputName) || inputName.includes(k))
-        || editorList.find(k => k === inputName || k.includes(inputName) || inputName.includes(k));
-      const finalName = matchedKey ? (inputName.length > matchedKey.length ? inputName : matchedKey) : inputName;
-      const inherited = (matchedKey && editorsMap[matchedKey]) ? editorsMap[matchedKey] : {};
-      const canEdit = typeof inherited.canEdit === 'boolean' ? inherited.canEdit : Boolean(matchedKey);
-
-      if (!editorList.includes(finalName)) editorList.push(finalName);
-      editorsMap[finalName] = {
-        ...inherited,
-        name: finalName,
-        email: emailLower,
-        googleUid: user.uid,
-        canEdit,
-        active: true,
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-      };
-      emailToName[emailLower] = finalName;
-
-      const adminSet = new Set(existingAdmins.map(e => String(e || '').trim().toLowerCase()).filter(Boolean));
-      if (canEdit) adminSet.add(emailLower);
-
-      await db.collection('info').doc('editors').set({
-        editorList,
-        editors: editorsMap,
-        emailToName,
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-      }, { merge: true });
-
-      if (canEdit) {
-        await db.collection('info').doc('admins').set({
-          emails: Array.from(adminSet),
-          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-        }, { merge: true });
-      }
-
-      boundResult = { ok: true, name: finalName, canEdit };
+      setBindError(data.error || fallbackMsg);
+      return;
     }
+
+    if (!data || !data.ok) {
+      setBindError(data.error || '幹部綁定失敗，請聯絡管理員');
+      return;
+    }
+
+    // 強制刷新 Token 以取得最新的 Custom Claims
+    await user.getIdToken(true);
 
     isHandlingGoogleBindRedirect = true;
-    setLeaderSessionFlags({ canEdit: boundResult.canEdit, cadreName: boundResult.name });
+    setLeaderSessionFlags({ canEdit: data.canEdit, cadreName: data.name });
     if (googleCadreBindModalInstance) {
       googleCadreBindModalInstance.hide();
     }
     showLoading();
     window.location.href = '/youth/dashboard.html';
   } catch (err) {
+    isHandlingGoogleBindRedirect = false;
     console.error("Google 幹部綁定失敗:", err);
-    setBindError('綁定失敗：' + (err.message || '無寫入權限，請聯絡管理員於幹部名單預填您的 Email。'));
+    setBindError('綁定失敗：' + (err.message || '請稍後再試或聯絡管理員'));
   }
 }
 

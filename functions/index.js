@@ -75,10 +75,18 @@ const {
 const {
   createLineWebhookHandler
 } = require("./lineWebhookSignature");
+const {
+  createAuthRateLimiter,
+  createVerifyCadrePasswordHandler,
+  createVerifyFarmStaffPasswordHandler,
+  createBindCadreGoogleHandler,
+  verifyLineCadrePassword
+} = require("./passwordAuth");
 
 admin.initializeApp();
 const db = admin.firestore();
 const pubsub = new PubSub();
+const authRateLimiter = createAuthRateLimiter();
 
 // Define secrets that will need to be configured in Firebase Secret Manager
 const lineChannelSecret = defineSecret("LINE_CHANNEL_SECRET");
@@ -296,7 +304,8 @@ exports.processLineEvent = onMessagePublished(
       logger.error("Failed to get user profile", e);
     }
 
-    logger.info(`[LineEvent] From ${userName} (${userId || "unknown"}), type=${sourceType}, groupId=${groupId || "none"}, isImage=${isImage}, text="${userMessage.slice(0, 80)}"`);
+    const safeLoggedText = isEditorAuthCmd ? "[REDACTED_EDITOR_AUTH_CMD]" : userMessage.slice(0, 80);
+    logger.info(`[LineEvent] From ${userName} (${userId || "unknown"}), type=${sourceType}, groupId=${groupId || "none"}, isImage=${isImage}, text="${safeLoggedText}"`);
 
     // 1 對 1 私聊立即顯示 LINE 輸入中載入動畫（非阻塞），讓使用者知道小助理正在處理
     if (isPrivateChat && userId && typeof client.showLoadingAnimation === "function") {
@@ -347,20 +356,25 @@ exports.processLineEvent = onMessagePublished(
         const inputPass = match[1].trim();
         const inputName = match[2].trim();
 
-        const [setDoc, youthDoc, editorsDoc] = await Promise.all([
-          db.collection("info").doc("set").get(),
-          db.collection("info").doc("youth").get(),
-          db.collection("info").doc("editors").get()
-        ]);
-
-        const validPass = (setDoc.exists && setDoc.data().pass) ? String(setDoc.data().pass) : "shumei567sty";
-        if (inputPass !== validPass) {
+        const authResult = await verifyLineCadrePassword({
+          db,
+          userId,
+          password: inputPass,
+          logger,
+          rateLimiter: authRateLimiter
+        });
+        if (!authResult.ok) {
           await client.replyMessage({
             replyToken,
-            messages: [{ type: "text", text: "❌ 認證密碼錯誤，請確認幹部查詢密碼後重試。" }]
+            messages: [{ type: "text", text: authResult.replyText }]
           });
           return;
         }
+
+        const [youthDoc, editorsDoc] = await Promise.all([
+          db.collection("info").doc("youth").get(),
+          db.collection("info").doc("editors").get()
+        ]);
 
         const youthLeaders = (youthDoc.exists && Array.isArray(youthDoc.data().leader)) ? youthDoc.data().leader : [];
         const existingEditorsData = editorsDoc.exists ? editorsDoc.data() : {};
@@ -2202,92 +2216,14 @@ exports.testActivityNotifications = onRequest(
 // ==========================================
 exports.bindCadreGoogle = onRequest(
   { region: "asia-east1", cors: true },
-  async (req, res) => {
-    if (req.method !== "POST") {
-      res.status(405).json({ ok: false, error: "Method Not Allowed" });
-      return;
-    }
-
-    try {
-      const authHeader = req.headers.authorization || "";
-      const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-      if (!idToken) {
-        res.status(401).json({ ok: false, error: "缺少身分驗證憑證" });
-        return;
-      }
-
-      const decoded = await admin.auth().verifyIdToken(idToken);
-      const email = (decoded.email || "").trim().toLowerCase();
-      if (!email) {
-        res.status(400).json({ ok: false, error: "請使用包含 Email 之 Google 帳號登入" });
-        return;
-      }
-
-      const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
-      const password = String(body.password || "").trim();
-      const inputName = String(body.name || decoded.name || "").trim();
-
-      if (!password || !inputName) {
-        res.status(400).json({ ok: false, error: "請完整輸入幹部認證密碼與您的姓名" });
-        return;
-      }
-
-      const [setDoc, youthDoc, editorsDoc, adminsDoc] = await Promise.all([
-        db.collection("info").doc("set").get(),
-        db.collection("info").doc("youth").get().catch(() => null),
-        db.collection("info").doc("editors").get().catch(() => null),
-        db.collection("info").doc("admins").get().catch(() => null)
-      ]);
-
-      const validPass = (setDoc.exists && setDoc.data().pass) ? String(setDoc.data().pass) : "shumei567sty";
-      if (password !== validPass) {
-        res.status(403).json({ ok: false, error: "幹部密碼錯誤，請重新確認" });
-        return;
-      }
-
-      const youthLeaders = (youthDoc && youthDoc.exists && Array.isArray(youthDoc.data().leader))
-        ? youthDoc.data().leader
-        : [];
-      const existingEditorsData = (editorsDoc && editorsDoc.exists) ? (editorsDoc.data() || {}) : {};
-      const existingAdminsData = (adminsDoc && adminsDoc.exists) ? (adminsDoc.data() || {}) : {};
-      const nowStr = new Date().toLocaleString("zh-TW", { timeZone: "Asia/Taipei", hour12: false });
-
-      const binding = resolveCadreBinding(existingEditorsData, existingAdminsData, youthLeaders, {
-        email,
-        uid: decoded.uid,
-        inputName,
-        nowStr
-      });
-
-      await Promise.all([
-        db.collection("info").doc("editors").set({
-          editorList: binding.editorList,
-          editors: binding.editorsMap,
-          lineUserIdToName: binding.lineUserIdToName,
-          emailToName: binding.emailToName,
-          updatedAt: admin.firestore.FieldValue.serverTimestamp()
-        }, { merge: true }),
-        db.collection("info").doc("admins").set({
-          emails: binding.adminsEmails,
-          updatedAt: admin.firestore.FieldValue.serverTimestamp()
-        }, { merge: true }),
-        admin.auth().setCustomUserClaims(decoded.uid, {
-          cadre: true,
-          canEdit: binding.canEdit
-        })
-      ]);
-
-      res.status(200).json({
-        ok: true,
-        name: binding.finalNameKey,
-        canEdit: binding.canEdit,
-        email: binding.email
-      });
-    } catch (err) {
-      logger.error("Error in bindCadreGoogle:", err);
-      res.status(500).json({ ok: false, error: err.message || "綁定失敗" });
-    }
-  }
+  createBindCadreGoogleHandler({
+    db,
+    adminAuth: admin.auth(),
+    serverTimestamp: () => admin.firestore.FieldValue.serverTimestamp(),
+    resolveCadreBinding,
+    logger,
+    rateLimiter: authRateLimiter
+  })
 );
 
 // ==========================================
@@ -2295,44 +2231,12 @@ exports.bindCadreGoogle = onRequest(
 // ==========================================
 exports.verifyCadrePassword = onRequest(
   { region: "asia-east1", cors: true },
-  async (req, res) => {
-    if (req.method !== "POST") {
-      res.status(405).json({ ok: false, error: "Method Not Allowed" });
-      return;
-    }
-
-    try {
-      const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
-      const password = String(body.password || "").trim();
-      if (!password) {
-        res.status(400).json({ ok: false, error: "請輸入幹部管理密碼" });
-        return;
-      }
-
-      const setDoc = await db.collection("info").doc("set").get();
-      const validPass = (setDoc.exists && setDoc.data().pass) ? String(setDoc.data().pass) : "shumei567sty";
-
-      if (password !== validPass) {
-        res.status(403).json({ ok: false, error: "密碼錯誤，請重新確認後再試" });
-        return;
-      }
-
-      const uid = "cadre_pwd_" + crypto.randomBytes(6).toString("hex");
-      const customToken = await admin.auth().createCustomToken(uid, {
-        cadre: true,
-        canEdit: true
-      });
-
-      res.status(200).json({
-        ok: true,
-        customToken,
-        canEdit: true
-      });
-    } catch (err) {
-      logger.error("Error in verifyCadrePassword:", err);
-      res.status(500).json({ ok: false, error: err.message || "驗證失敗" });
-    }
-  }
+  createVerifyCadrePasswordHandler({
+    db,
+    adminAuth: admin.auth(),
+    logger,
+    rateLimiter: authRateLimiter
+  })
 );
 
 // ==========================================
@@ -2340,44 +2244,12 @@ exports.verifyCadrePassword = onRequest(
 // ==========================================
 exports.verifyFarmStaffPassword = onRequest(
   { region: "asia-east1", cors: true },
-  async (req, res) => {
-    if (req.method !== "POST") {
-      res.status(405).json({ ok: false, error: "Method Not Allowed" });
-      return;
-    }
-
-    try {
-      const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
-      const password = String(body.password || "").trim();
-      if (!password) {
-        res.status(400).json({ ok: false, error: "請輸入工作人員專屬密碼" });
-        return;
-      }
-
-      const farmAuthDoc = await db.collection("info").doc("farm_auth").get().catch(() => null);
-      const validPass = (farmAuthDoc && farmAuthDoc.exists && farmAuthDoc.data().pass)
-        ? String(farmAuthDoc.data().pass)
-        : "farm2026";
-
-      if (password !== validPass) {
-        res.status(403).json({ ok: false, error: "工作人員密碼錯誤，請重新確認" });
-        return;
-      }
-
-      const uid = "farm_staff_" + crypto.randomBytes(6).toString("hex");
-      const customToken = await admin.auth().createCustomToken(uid, {
-        farmStaff: true
-      });
-
-      res.status(200).json({
-        ok: true,
-        customToken
-      });
-    } catch (err) {
-      logger.error("Error in verifyFarmStaffPassword:", err);
-      res.status(500).json({ ok: false, error: err.message || "驗證失敗" });
-    }
-  }
+  createVerifyFarmStaffPasswordHandler({
+    db,
+    adminAuth: admin.auth(),
+    logger,
+    rateLimiter: authRateLimiter
+  })
 );
 
 // ==========================================
