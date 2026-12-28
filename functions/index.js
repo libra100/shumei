@@ -72,6 +72,9 @@ const {
   sendUpcomingDutyReminders,
   formatDutyScheduleReply
 } = require("./dutyCalendarSync");
+const {
+  createLineWebhookHandler
+} = require("./lineWebhookSignature");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -82,44 +85,14 @@ const lineChannelSecret = defineSecret("LINE_CHANNEL_SECRET");
 const lineChannelAccessToken = defineSecret("LINE_CHANNEL_ACCESS_TOKEN");
 const geminiApiKey = defineSecret("GEMINI_API_KEY");
 
-// 1. Function to handle LINE Webhook (Fast Response)
+// 1. Function to handle LINE Webhook (Fast Response with HMAC-SHA256 Signature Verification)
 exports.lineWebhook = onRequest(
   { secrets: [lineChannelSecret, lineChannelAccessToken, geminiApiKey], region: "asia-east1" },
-  async (req, res) => {
-    if (req.method !== "POST") {
-      res.status(405).send("Method Not Allowed");
-      return;
-    }
-
-    try {
-      const events = req.body.events;
-      if (!events || events.length === 0) {
-        res.status(200).send("OK");
-        return;
-      }
-
-      // Publish each event to Pub/Sub for background processing
-      await Promise.all(
-        events.map(async (event) => {
-          // 支援文字訊息與圖片訊息 (圖片用於入信願書 OCR)
-          if (event.type !== "message" || (event.message.type !== "text" && event.message.type !== "image")) {
-            return Promise.resolve(null);
-          }
-          
-          const topic = pubsub.topic("process-line-event");
-          return topic.publishMessage({
-            json: { event }
-          });
-        })
-      );
-
-      // Return 200 OK immediately so LINE doesn't timeout
-      res.status(200).send("OK");
-    } catch (error) {
-      logger.error("Error handling webhook", error);
-      res.status(500).end();
-    }
-  }
+  createLineWebhookHandler({
+    getChannelSecret: () => lineChannelSecret.value(),
+    pubsub,
+    logger
+  })
 );
 
 // Helper: 先嘗試以 replyToken 回覆，若逾時失效且為 1對1 私聊則改用 pushMessage 補發
@@ -610,7 +583,14 @@ exports.processLineEvent = onMessagePublished(
       }
     }
 
-    if (isEditorListCmd && isPrivateChat) {
+    if (isEditorListCmd) {
+      if (!isPrivateChat) {
+        await client.replyMessage({
+          replyToken,
+          messages: [{ type: "text", text: "🔒 為保護隱私與管理秩序，請在與我的 1 對 1 私聊中查看授權編輯人員名單喔！" }]
+        });
+        return;
+      }
       const authStatus = await checkEditorPermission(userId);
       if (!authStatus.isEditor) {
         await client.replyMessage({
