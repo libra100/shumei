@@ -124,12 +124,197 @@ function signOut() {
   localStorage.removeItem('SHUMEI_USER_ROLE');
   localStorage.removeItem('SHUMEI_CAN_EDIT');
   localStorage.removeItem('SHUMEI_CADRE_NAME');
+  if (memberUnsubscribe) {
+    memberUnsubscribe();
+    memberUnsubscribe = null;
+  }
   auth.signOut().then(() => {
     window.location.href = '/index.html';
   });
 }
 
 let isAbleInitialized = false;
+let memberUnsubscribe = null;
+let isInitialMemberLoad = true;
+let currentFilterValue = '青年部';
+let filterDropdownsInitialized = false;
+const recentlyAddedMemberIds = new Set();
+
+function escapeAdminHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function showNewMemberToast(addedMembers) {
+  if (!Array.isArray(addedMembers) || addedMembers.length === 0) return;
+  const container = document.getElementById('member-toast-container');
+  if (!container) return;
+
+  const toast = document.createElement('div');
+  toast.className = 'member-live-toast';
+
+  const titleText = addedMembers.length === 1
+    ? '✨ 新增成員資料'
+    : `✨ 新增 ${addedMembers.length} 筆成員資料`;
+
+  const itemsHtml = addedMembers.slice(0, 5).map((m) => {
+    const safeName = escapeAdminHtml(m.name || '未命名');
+    const safeDate = escapeAdminHtml(m.joinDate || '');
+    const safeId = escapeAdminHtml(m.id || '');
+    const groupTag = m.leader ? escapeAdminHtml(m.leader + '組') : '未分組';
+    const editBtnHtml = canEditMode
+      ? `<button type="button" class="btn btn-sm py-0 px-2 ms-1" style="font-size: 11px; border-radius: 999px; background: rgba(0, 243, 255, 0.16); color: #00F3FF; border: 1px solid rgba(0, 243, 255, 0.45);" onclick="focusNewMember('${safeId}', true)">安排組別</button>`
+      : '';
+    return `
+      <div class="d-flex align-items-center justify-content-between gap-2 mt-2 pt-2" style="border-top: 1px solid rgba(148,163,184,0.2);">
+        <div>
+          <div class="fw-bold" style="font-size: 14px;">${safeName} <span class="badge bg-secondary bg-opacity-50 fw-normal ms-1" style="font-size: 10px;">${groupTag}</span></div>
+          <div style="font-size: 12px; opacity: 0.82;">📅 入信日期：${safeDate}</div>
+        </div>
+        <div class="d-flex align-items-center flex-shrink-0">
+          <button type="button" class="btn btn-sm btn-outline-light py-0 px-2" style="font-size: 11px; border-radius: 999px;" onclick="focusNewMember('${safeId}', false)">查看</button>
+          ${editBtnHtml}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const extraHtml = addedMembers.length > 5
+    ? `<div class="small mt-2" style="opacity: 0.75;">...以及其他 ${addedMembers.length - 5} 筆新增資料</div>`
+    : '';
+
+  toast.innerHTML = `
+    <div class="d-flex align-items-center justify-content-between gap-2">
+      <div class="fw-bold" style="font-size: 13px; letter-spacing: 0.02em;">${titleText}（名單已即時更新）</div>
+      <button type="button" class="btn-close btn-close-white" style="font-size: 10px;" aria-label="關閉"></button>
+    </div>
+    ${itemsHtml}
+    ${extraHtml}
+  `;
+
+  const closeBtn = toast.querySelector('.btn-close');
+  if (closeBtn) {
+    closeBtn.addEventListener('click', () => toast.remove());
+  }
+
+  container.prepend(toast);
+
+  // 15 秒後自動淡出移除
+  setTimeout(() => {
+    if (toast.isConnected) {
+      toast.style.transition = 'opacity 0.35s ease, transform 0.35s ease';
+      toast.style.opacity = '0';
+      toast.style.transform = 'translateY(-8px)';
+      setTimeout(() => toast.remove(), 360);
+    }
+  }, 15000);
+}
+
+function focusNewMember(docId, openEditModal) {
+  if (!data || !docId) return;
+  const matchedDoc = data.docs ? data.docs.find(d => d.id === docId) : null;
+  const memberName = matchedDoc ? (matchedDoc.data()?.name || '') : '';
+  const searchInput = document.getElementById('search-input');
+
+  // 若目前篩選看不到這筆資料，改以姓名搜尋立即定位顯示
+  const existingRow = document.getElementById('row-' + docId);
+  const existingCard = document.getElementById('card-' + docId);
+  if (!existingRow && !existingCard && memberName && searchInput) {
+    searchInput.value = memberName;
+    executeSearch(memberName);
+  }
+
+  const targetEl = document.getElementById('row-' + docId) || document.getElementById('card-' + docId);
+  if (targetEl) {
+    targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    targetEl.classList.remove('new-member-highlight');
+    void targetEl.offsetWidth;
+    targetEl.classList.add('new-member-highlight');
+  }
+
+  if (openEditModal && canEditMode) {
+    set(docId);
+    const setModalEl = document.getElementById('setModal');
+    if (setModalEl && typeof bootstrap !== 'undefined') {
+      const modalInstance = bootstrap.Modal.getInstance(setModalEl) || new bootstrap.Modal(setModalEl);
+      modalInstance.show();
+    }
+  }
+}
+
+function renderCurrentMemberView() {
+  if (!data || !isAbleInitialized) return;
+  const searchInput = document.getElementById('search-input');
+  const q = searchInput ? searchInput.value.trim() : '';
+  if (q.length > 0) {
+    executeSearch(q);
+  } else {
+    renderFilteredMembers(currentFilterValue);
+  }
+}
+
+function startMemberRealtimeListener() {
+  if (memberUnsubscribe) {
+    memberUnsubscribe();
+    memberUnsubscribe = null;
+  }
+  isInitialMemberLoad = true;
+  memberUnsubscribe = db.collection('member').onSnapshot(
+    (querySnapshot) => {
+      data = querySnapshot;
+      const liveBadge = document.getElementById('live-sync-badge');
+      if (liveBadge) liveBadge.classList.remove('d-none');
+
+      if (isInitialMemberLoad) {
+        isInitialMemberLoad = false;
+        const urlParams = new URLSearchParams(window.location.search);
+        const qParam = urlParams.get('q') || urlParams.get('search');
+        if (qParam && qParam.trim()) {
+          applyInitialUrlSearchIfReady();
+        } else if (isAbleInitialized) {
+          renderCurrentMemberView();
+        }
+        return;
+      }
+
+      // 即時監聽：偵測新增成員資料
+      const addedMembers = [];
+      let hasAnyChange = false;
+      querySnapshot.docChanges().forEach((change) => {
+        hasAnyChange = true;
+        if (change.type === 'added') {
+          const d = change.doc.data() || {};
+          addedMembers.push({
+            id: change.doc.id,
+            name: d.name || '未命名',
+            joinDate: change.doc.id.split('A')[0],
+            part: d.part || '青年部',
+            leader: d.leader || ''
+          });
+          recentlyAddedMemberIds.add(change.doc.id);
+        }
+      });
+
+      if (hasAnyChange && isAbleInitialized) {
+        renderCurrentMemberView();
+      }
+      if (addedMembers.length > 0 && isAbleInitialized) {
+        showNewMemberToast(addedMembers);
+        setTimeout(() => {
+          addedMembers.forEach(m => recentlyAddedMemberIds.delete(m.id));
+        }, 4000);
+      }
+    },
+    (err) => {
+      console.error('成員即時監聽發生錯誤:', err);
+    }
+  );
+}
+
 function applyInitialUrlSearchIfReady() {
   if (!data || !isAbleInitialized) return;
   const urlParams = new URLSearchParams(window.location.search);
@@ -144,12 +329,7 @@ function applyInitialUrlSearchIfReady() {
 }
 
 function initData() {
-  db.collection('member')
-    .get()
-    .then((querySnapshot) => {
-      data = querySnapshot;
-      applyInitialUrlSearchIfReady();
-    });
+  startMemberRealtimeListener();
 
   db.collection('info')
     .doc('set')
@@ -240,16 +420,11 @@ function syncEditorsRegistry() {
 
 function able() {
   isAbleInitialized = true;
+  initFilterDropdowns();
   const urlParams = new URLSearchParams(window.location.search);
   const qParam = urlParams.get('q') || urlParams.get('search');
 
-  if (qParam && qParam.trim() && data) {
-    // 若 URL 帶搜尋關鍵字且名冊已就緒，初始化選單並直接搜尋
-    const list_lead = document.getElementById('leader');
-    if (list_lead) {
-      list_lead.innerHTML = '<option></option><option>大學生</option><option>青年部</option><option>男子部</option>';
-      get_lead(list_lead);
-    }
+  if (qParam && qParam.trim()) {
     applyInitialUrlSearchIfReady();
   } else {
     getDate('青年部');
@@ -300,15 +475,21 @@ async function syncPublicMemberDirectoryFromClient() {
 }
 
 function get_lead(ele) {
+  if (!ele) return;
   db.collection('info')
     .doc('youth')
     .get()
     .then((doc) => {
-      leader = doc.data().leader;
-      leader.map((opt) => {
-        var child = document.createElement('option');
-        child.innerText = opt;
-        ele.appendChild(child);
+      leader = (doc.exists && Array.isArray(doc.data().leader)) ? doc.data().leader : [];
+      const existingValues = new Set(Array.from(ele.options).map(o => o.value));
+      leader.forEach((opt) => {
+        if (!existingValues.has(opt)) {
+          var child = document.createElement('option');
+          child.value = opt;
+          child.innerText = opt;
+          ele.appendChild(child);
+          existingValues.add(opt);
+        }
       });
     })
     .catch((err) => {
@@ -317,15 +498,21 @@ function get_lead(ele) {
 }
 
 function get_part(ele) {
+  if (!ele) return;
   db.collection('info')
     .doc('org')
     .get()
     .then((doc) => {
-      part = doc.data().part;
-      part.map((opt) => {
-        var child = document.createElement('option');
-        child.innerText = opt;
-        ele.appendChild(child);
+      part = (doc.exists && Array.isArray(doc.data().part)) ? doc.data().part : [];
+      const existingValues = new Set(Array.from(ele.options).map(o => o.value));
+      part.forEach((opt) => {
+        if (!existingValues.has(opt)) {
+          var child = document.createElement('option');
+          child.value = opt;
+          child.innerText = opt;
+          ele.appendChild(child);
+          existingValues.add(opt);
+        }
       });
     })
     .catch((err) => {
@@ -484,23 +671,42 @@ function fetchGanttSchedule() {
 // Call eagerly
 fetchGanttSchedule();
 
-async function getDate(s) {
+function initFilterDropdowns() {
+  if (filterDropdownsInitialized) return;
+  filterDropdownsInitialized = true;
+
   var list_lead = document.getElementById('leader');
   var set_lead = document.getElementById('set_lead');
   var list_part = document.getElementById('list_part');
   var leader_add = document.getElementById('leader_add');
 
-  list_lead.innerHTML = '<option></option><option>大學生</option><option>青年部</option><option>男子部</option>';
-  set_lead.innerHTML = '<option></option>';
-  list_part.innerHTML = '<option></option>';
+  if (list_lead) {
+    list_lead.innerHTML = '<option value="">全部名單</option><option value="未分組">未分組</option><option value="青年部">青年部</option><option value="大學生">大學生</option><option value="男子部">男子部</option><option value="婦女部">婦女部</option>';
+    list_lead.value = currentFilterValue;
+    get_lead(list_lead);
+  }
+  if (set_lead) {
+    set_lead.innerHTML = '<option value="">未分組</option>';
+    get_lead(set_lead);
+  }
+  if (list_part) {
+    list_part.innerHTML = '<option value="青年部">青年部</option><option value="大學生">大學生</option><option value="男子部">男子部</option><option value="婦女部">婦女部</option>';
+    get_part(list_part);
+  }
   if (leader_add) {
-    leader_add.innerHTML = '<option></option>';
+    leader_add.innerHTML = '<option value="">未分組</option>';
     get_lead(leader_add);
   }
+}
 
-  get_lead(list_lead);
-  get_lead(set_lead);
-  get_part(list_part);
+async function renderFilteredMembers(s) {
+  const filterVal = (s === undefined || s === null) ? '' : String(s);
+  currentFilterValue = filterVal;
+
+  const list_lead = document.getElementById('leader');
+  if (list_lead && list_lead.value !== filterVal) {
+    list_lead.value = filterVal;
+  }
 
   table.innerHTML = '';
   const cardList = document.getElementById('card-list');
@@ -508,51 +714,32 @@ async function getDate(s) {
 
   await fetchGanttSchedule();
 
-  if (s.length == 3) {
-    if (s == '青年部') {
-      db.collection('member')
-        .where('part', 'in', ['青年部', '大學生'])
-        .get()
-        .then((querySnapshot) => {
-          querySnapshot.forEach((doc) => {
-            list(doc);
-            document.getElementById('leader').value = s;
-          });
-        })
-        .catch((err) => console.log('Error getting documents: ', err));
+  if (!data) return;
+
+  data.forEach((doc) => {
+    const d = doc.data() || {};
+    let match = false;
+    if (filterVal === '') {
+      match = true;
+    } else if (filterVal === '未分組') {
+      match = !d.leader || String(d.leader).trim() === '';
+    } else if (filterVal === '青年部') {
+      match = d.part === '青年部' || d.part === '大學生';
+    } else if (['大學生', '男子部', '婦女部'].includes(filterVal)) {
+      match = d.part === filterVal;
     } else {
-      db.collection('member')
-        .where('part', '==', s)
-        .get()
-        .then((querySnapshot) => {
-          querySnapshot.forEach((doc) => {
-            list(doc);
-            document.getElementById('leader').value = s;
-          });
-        })
-        .catch((err) => console.log('Error getting documents: ', err));
+      match = d.leader === filterVal;
     }
-  } else if (s.length == 2) {
-    db.collection('member')
-      .where('leader', '==', s)
-      .get()
-      .then((querySnapshot) => {
-        querySnapshot.forEach((doc) => {
-          list(doc);
-          document.getElementById('leader').value = s;
-        });
-      })
-      .catch((err) => console.log('Error getting documents: ', err));
-  } else {
-    db.collection('member')
-      .get()
-      .then((querySnapshot) => {
-        querySnapshot.forEach((doc) => {
-          list(doc);
-        });
-      })
-      .catch((err) => console.log('Error getting documents: ', err));
-  }
+
+    if (match) {
+      list(doc);
+    }
+  });
+}
+
+async function getDate(s) {
+  initFilterDropdowns();
+  await renderFilteredMembers(s);
 }
 
 function list(doc) {
@@ -579,7 +766,11 @@ function list(doc) {
 
   // 1. Table Row (Desktop)
   var tr = document.createElement('tr');
+  tr.id = 'row-' + doc.id;
   tr.classList.add('stagger-item');
+  if (recentlyAddedMemberIds.has(doc.id)) {
+    tr.classList.add('new-member-highlight');
+  }
   const delay = Math.min(table.children.length * 50, 1000);
   tr.style.animationDelay = delay + 'ms';
 
@@ -619,6 +810,9 @@ function list(doc) {
     var card = document.createElement('div');
     card.id = 'card-' + doc.id;
     card.classList.add('member-card-compact', 'stagger-item');
+    if (recentlyAddedMemberIds.has(doc.id)) {
+      card.classList.add('new-member-highlight');
+    }
     const cardDelay = Math.min(cardList.children.length * 20, 500);
     card.style.animationDelay = cardDelay + 'ms';
     card.setAttribute('onclick', `toggleCard('${doc.id}')`);
@@ -854,11 +1048,8 @@ function add(join) {
         modalInstance.hide();
       }
 
-      // 重新整理名單並同步無個資公開名冊
+      // 同步無個資公開名冊（名單畫面由 Firestore 即時監聽自動更新並跳出通知）
       syncPublicMemberDirectoryFromClient();
-      db.collection('member').get().then(snap => { data = snap; });
-      const currentLeader = document.getElementById('leader') ? document.getElementById('leader').value : '青年部';
-      getDate(currentLeader || '青年部');
     })
     .catch((err) => {
       console.error("儲存成員資料失敗:", err);
@@ -955,9 +1146,6 @@ function set_up(o) {
         modalInstance.hide();
       }
       syncPublicMemberDirectoryFromClient();
-      db.collection('member').get().then(snap => { data = snap; });
-      const currentLeader = document.getElementById('leader') ? document.getElementById('leader').value : '青年部';
-      getDate(currentLeader || '青年部');
     })
     .catch((err) => {
       console.error("更新成員資料失敗:", err);
@@ -995,9 +1183,6 @@ function del(n, o) {
           modalInstance.hide();
         }
         syncPublicMemberDirectoryFromClient();
-        db.collection('member').get().then(snap => { data = snap; });
-        const currentLeader = document.getElementById('leader') ? document.getElementById('leader').value : '青年部';
-        getDate(currentLeader || '青年部');
       })
       .catch((e) => {
         console.error("刪除失敗:", e);

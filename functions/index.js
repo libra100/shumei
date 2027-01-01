@@ -60,7 +60,6 @@ const {
   resolveAdmissionPart,
   alignNameToMemberBook,
   findDuplicateMember,
-  inferMemberLeader,
   PENDING_ADMISSION_TTL_MS,
   parsePendingAdmissionDateReply,
   looksLikeDateAttempt,
@@ -220,7 +219,7 @@ async function commitAdmissionMember({ memberDocs, admissionData, joinDate, edit
     : "";
 
   const replyText = appendModelTag(
-    `🎉 收到入信願書！已成功為「${admissionData.name}」建立成員資料。\n\n📅 入信日期：${joinDate} (編號: ${joinDateId})\n🎂 出生日期：${admissionData.born || "未註明"}\n🤝 介紹人：${guideList.join("、") || "無"}\n🌾 世話人：${admissionData.sewajin || "無"}\n🚩 所屬組長：${admissionData.leader || "未分組"}\n🏛️ 所屬部門：${admissionData.part || "青年部"}\n📞 電話：${admissionData.phone || admissionData.tel || "未註明"}\n🏠 地址：${admissionData.adress || "未註明"}\n✍️ 建檔人員：${editorLabel}${alignNotice}${unclearNote}\n\n🔗 點此查看青年部名冊：\n${webUrl}`,
+    `🎉 收到入信願書！已成功為「${admissionData.name}」建立成員資料。\n\n📅 入信日期：${joinDate} (編號: ${joinDateId})\n🎂 出生日期：${admissionData.born || "未註明"}\n🤝 介紹人：${guideList.join("、") || "無"}\n🌾 世話人：${admissionData.sewajin || "無"}\n🚩 所屬組別：${admissionData.leader || "未分組（待統一安排）"}\n🏛️ 所屬部門：${admissionData.part || "青年部"}\n📞 電話：${admissionData.phone || admissionData.tel || "未註明"}\n🏠 地址：${admissionData.adress || "未註明"}\n✍️ 建檔人員：${editorLabel}${alignNotice}${unclearNote}\n\n🔗 點此查看青年部名冊：\n${webUrl}`,
     usedModel
   );
 
@@ -941,13 +940,9 @@ exports.processLineEvent = onMessagePublished(
           model: aiResponse.usedModel || null
         });
 
-        // 情況 A：已辨識出為願書且取得入信者姓名（含防重複檢查、名冊對齊、自動推斷組長；缺入信日期改暫存 15 分鐘待補）
+        // 情況 A：已辨識出為願書且取得入信者姓名（含防重複檢查、名冊對齊；因統一上傳不自動分組；缺入信日期改暫存 15 分鐘待補）
         if (parsedData.isAdmissionForm && parsedName) {
-          const [memberSnap, youthDoc, editorsDoc] = await Promise.all([
-            db.collection("member").get(),
-            db.collection("info").doc("youth").get().catch(() => null),
-            db.collection("info").doc("editors").get().catch(() => null)
-          ]);
+          const memberSnap = await db.collection("member").get();
 
           const memberDocs = [];
           memberSnap.forEach((doc) => {
@@ -979,18 +974,6 @@ exports.processLineEvent = onMessagePublished(
             guideAlignNotes.push(`${cleanedSewajin} → ${alignedSewajin}`);
           }
 
-          const validLeaders = (youthDoc && youthDoc.exists && Array.isArray(youthDoc.data().leader))
-            ? youthDoc.data().leader
-            : [];
-          const editorsMap = (editorsDoc && editorsDoc.exists && editorsDoc.data().editors) || {};
-          const editorDetail = authStatus.editorName ? editorsMap[authStatus.editorName] : null;
-          const inferredLeader = inferMemberLeader({
-            alignedGuides,
-            memberDocs,
-            editorDetail,
-            validLeaders
-          });
-
           const finalBorn = normalizedBorn || (parsedData.born && String(parsedData.born).trim() !== "null" ? String(parsedData.born).trim() : "");
           const noteStr = parsedData.note && String(parsedData.note).trim() !== "null" ? String(parsedData.note).trim() : "";
           const admissionData = {
@@ -1001,7 +984,7 @@ exports.processLineEvent = onMessagePublished(
             tel: normalizedTel,
             phone: normalizedPhone,
             born: finalBorn,
-            leader: inferredLeader,
+            leader: "",
             note: noteStr,
             post: (noteStr && noteStr.includes("助教師")) ? "助教師" : ((noteStr && noteStr.includes("世話人")) ? "世話人" : ""),
             part: resolvedPart,
@@ -1072,7 +1055,7 @@ exports.processLineEvent = onMessagePublished(
               : "💬 請在 15 分鐘內 @Shumei Helper 並附上入信日期（例如：@Shumei Helper 2026-03-15 或 115/3/15），我會立即完成建檔；輸入「@Shumei Helper 取消」則放棄暫存。";
 
             const pendingMsg = appendModelTag(
-              `📄 已辨識為「入信願書」（入信者：**${parsedName}**），但願書上的「入信日期」空白或較模糊。\n\n⚠️ 因資料庫主鍵為入信日期，此筆資料已先為您**暫存 15 分鐘（尚未寫入名冊）**：\n🎂 出生日期：${finalBorn || "未註明"}\n🤝 介紹人：${alignedGuides.join("、") || "無"}\n🌾 世話人：${alignedSewajin || "無"}\n🚩 所屬組長：${inferredLeader || "未分組"}\n🏛️ 所屬部門：${resolvedPart}\n📞 電話：${normalizedPhone || normalizedTel || "未註明"}\n🏠 地址：${normalizedAdress || "未註明"}${alignNotice}\n\n${replyHint}`,
+              `📄 已辨識為「入信願書」（入信者：**${parsedName}**），但願書上的「入信日期」空白或較模糊。\n\n⚠️ 因資料庫主鍵為入信日期，此筆資料已先為您**暫存 15 分鐘（尚未寫入名冊）**：\n🎂 出生日期：${finalBorn || "未註明"}\n🤝 介紹人：${alignedGuides.join("、") || "無"}\n🌾 世話人：${alignedSewajin || "無"}\n🚩 所屬組別：未分組（待統一安排）\n🏛️ 所屬部門：${resolvedPart}\n📞 電話：${normalizedPhone || normalizedTel || "未註明"}\n🏠 地址：${normalizedAdress || "未註明"}${alignNotice}\n\n${replyHint}`,
               aiResponse.usedModel
             );
 
