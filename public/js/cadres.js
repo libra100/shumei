@@ -131,17 +131,28 @@ auth.onAuthStateChanged(async (user) => {
                    localStorage.getItem('SHUMEI_USER_ROLE') === 'leader';
 
   if (user.isAnonymous || (!user.email && (user.uid || '').startsWith('cadre_pwd_'))) {
-    if (!isLeader) {
-      window.location.href = '/member/index.html';
+    const tokenRes = await user.getIdTokenResult(true).catch(() => ({ claims: {} }));
+    const claims = (tokenRes && tokenRes.claims) || {};
+    if (!isLeader || claims.cadre !== true) {
+      sessionStorage.removeItem('SHUMEI_LEADER_AUTH');
+      sessionStorage.removeItem('SHUMEI_CAN_EDIT');
+      sessionStorage.removeItem('SHUMEI_CADRE_NAME');
+      localStorage.removeItem('SHUMEI_LEADER_AUTH');
+      localStorage.removeItem('SHUMEI_USER_ROLE');
+      localStorage.removeItem('SHUMEI_CAN_EDIT');
+      localStorage.removeItem('SHUMEI_CADRE_NAME');
+      if (unsubscribeEditors) { unsubscribeEditors(); unsubscribeEditors = null; }
+      if (unsubscribeConfig) { unsubscribeConfig(); unsubscribeConfig = null; }
+      if (user.isAnonymous) {
+        await auth.signOut().catch(() => {});
+      }
+      window.location.href = '/index.html?reauth=cadre';
       return;
     }
     let claimCanEdit = sessionStorage.getItem('SHUMEI_CAN_EDIT') !== 'false' && localStorage.getItem('SHUMEI_CAN_EDIT') !== 'false';
-    try {
-      const tokenRes = await user.getIdTokenResult();
-      if (tokenRes && tokenRes.claims && typeof tokenRes.claims.canEdit === 'boolean') {
-        claimCanEdit = tokenRes.claims.canEdit;
-      }
-    } catch (_) {}
+    if (typeof claims.canEdit === 'boolean') {
+      claimCanEdit = claims.canEdit;
+    }
     currentUserCanEdit = claimCanEdit;
   } else if (user.email) {
     const emailLower = user.email.trim().toLowerCase();
@@ -149,7 +160,7 @@ auth.onAuthStateChanged(async (user) => {
       const [adminsSnap, editorsSnap, tokenRes] = await Promise.all([
         db.collection('info').doc('admins').get().catch(() => null),
         db.collection('info').doc('editors').get().catch(() => null),
-        user.getIdTokenResult().catch(() => ({ claims: {} }))
+        user.getIdTokenResult(true).catch(() => ({ claims: {} }))
       ]);
       const claims = (tokenRes && tokenRes.claims) || {};
       const adminsEmails = (adminsSnap && adminsSnap.exists && Array.isArray(adminsSnap.data().emails))
@@ -195,6 +206,14 @@ auth.onAuthStateChanged(async (user) => {
 });
 
 function signOut() {
+  if (unsubscribeEditors) {
+    unsubscribeEditors();
+    unsubscribeEditors = null;
+  }
+  if (unsubscribeConfig) {
+    unsubscribeConfig();
+    unsubscribeConfig = null;
+  }
   sessionStorage.removeItem('SHUMEI_LEADER_AUTH');
   sessionStorage.removeItem('SHUMEI_CAN_EDIT');
   sessionStorage.removeItem('SHUMEI_CADRE_NAME');
@@ -322,7 +341,7 @@ function parseCadreRole(item) {
 function loadSystemPassword() {
   const cmdEl = document.getElementById('sample-line-command');
   if (cmdEl) {
-    cmdEl.innerText = '幹部認證 [專屬密碼] 您的姓名';
+    cmdEl.innerText = '幹部認證 專屬密碼 您的姓名（不用加中括號）';
   }
 }
 
@@ -379,8 +398,13 @@ function listenToCadresData() {
       initializeFromYouthLeaders();
     }
   }, (err) => {
+    if (!auth.currentUser) return;
     console.error("Error listening to info/editors:", err);
-    showToast("無法即時連線幹部資料: " + err.message);
+    if (err && err.code === 'permission-denied') {
+      showToast("目前登入憑證缺少幹部讀取權限，請點擊右上角「登出」後重新以幹部密碼或已綁定 Google 帳號登入。");
+    } else {
+      showToast("無法即時連線幹部資料: " + err.message);
+    }
   });
 }
 

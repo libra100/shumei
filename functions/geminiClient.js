@@ -240,14 +240,14 @@ const JYOREI_LOG_CONFIG = {
     schema: {
       type: "object",
       properties: {
-        isJyoreiLog: { type: "boolean", description: "是否為淨靈/施光打卡紀錄" },
+        isJyoreiLog: { type: "boolean", description: "是否為淨靈打卡紀錄" },
         believerCount: { type: ["integer", "null"], description: "信徒人次，預設0" },
         nonBelieverCount: { type: ["integer", "null"], description: "未信徒人次，預設0" },
         totalCount: { type: ["integer", "null"], description: "總人次" },
         targetNames: {
           type: ["array", "null"],
           items: { type: "string" },
-          description: "施光對象名字陣列"
+          description: "淨靈對象名字陣列"
         },
         date: { type: ["string", "null"], description: "日期 YYYY-MM-DD" },
         reply: { type: ["string", "null"], description: "若非打卡時的親切回應" }

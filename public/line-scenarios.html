@@ -954,12 +954,12 @@
         start: 12,
         end: 18,
         step: 'SCENARIO 03 / 08',
-        title: '🙏 淨靈 / 施光 口語打卡與即時統計',
+        title: '🙏 淨靈口語打卡與即時統計',
         sub: '自然口語報人次（不記時間）➜ 隨時查詢全會累積',
         datePill: '日常實踐回報',
         getState(localT) {
           const room = { title: '👥 秀明青年部群組 (38)', modeLabel: '群組打卡', modeClass: 'mode-group', shield: false, time: '09:43' };
-          const cmd1 = '今天給小明與家人在家施光2次信徒、1次未信徒';
+          const cmd1 = '今天給小明與家人在家淨靈2次信徒、1次未信徒';
           const cmd2 = '淨靈統計';
 
           let input = '';
@@ -980,11 +980,11 @@
           } else {
             msgs.push({ role: 'user', text: cmd1, time: '09:43', read: '已讀 18' });
             if (localT < 1.65) {
-              msgs.push({ role: 'typing', label: '⚡ Gemini 3.8 Flash 擷取施光人次與對象...', p: (localT - 1.15) / 0.5 });
+              msgs.push({ role: 'typing', label: '⚡ Gemini 3.8 Flash 擷取淨靈人次與對象...', p: (localT - 1.15) / 0.5 });
             } else {
               msgs.push({
                 role: 'bot',
-                text: '🙏 感謝您的誠心實踐！已成功記錄淨靈打卡！\n👤 實踐者：林心媛 · 📅 2026-11-20\n✨ 本次施光：共 3 人次（信徒 2 · 未信徒 1）\n🎯 對象：小明、家人',
+                text: '🙏 感謝您的誠心實踐！已成功記錄淨靈打卡！\n👤 實踐者：林心媛 · 📅 2026-11-20\n✨ 本次淨靈：共 3 人次（信徒 2 · 未信徒 1）\n🎯 對象：小明、家人',
                 model: 'gemini-4-hydrogen',
                 time: '09:43'
               });
@@ -1015,7 +1015,7 @@
                       badge: '✅ 即時統計牆',
                       html: `<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; font-size:12px;">
                         <div style="background:rgba(255,255,255,0.06); padding:8px; border-radius:10px;">
-                          <div style="color:#94a3b8; font-size:10.5px;">全會累計施光</div>
+                          <div style="color:#94a3b8; font-size:10.5px;">全會累計淨靈</div>
                           <div style="color:#6ee7b7; font-size:16px; font-weight:900;">1,428 人次</div>
                         </div>
                         <div style="background:rgba(255,255,255,0.06); padding:8px; border-radius:10px;">

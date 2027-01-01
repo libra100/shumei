@@ -158,24 +158,8 @@ async function submitLeaderPassword(event) {
     }
 
     if (!verifiedByServer) {
-      let validPass = 'shumei567sty';
-      try {
-        const doc = await db.collection('info').doc('set').get();
-        if (doc.exists && doc.data().pass) {
-          validPass = String(doc.data().pass);
-        }
-      } catch (fetchErr) {
-        console.warn("讀取線上密碼失敗，使用預設幹部密碼驗證:", fetchErr);
-      }
-
-      if (entered !== validPass) {
-        setErrorUI('密碼錯誤，請重新確認後再試');
-        return;
-      }
-
-      if (!auth.currentUser) {
-        await auth.signInAnonymously();
-      }
+      setErrorUI('無法連線幹部驗證伺服器，請稍後重試（請確認網路正常）');
+      return;
     }
 
     setLeaderSessionFlags({ canEdit: true, cadreName: '幹部 (密碼登入)' });
@@ -337,103 +321,33 @@ async function submitGoogleCadreBinding(event) {
   if (alertEl) alertEl.classList.add('d-none');
 
   try {
-    let boundResult = null;
-    try {
-      const idToken = await user.getIdToken();
-      const resp = await fetch(`${FUNCTIONS_BASE_URL}/bindCadreGoogle`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${idToken}`
-        },
-        body: JSON.stringify({ password, name: inputName })
-      });
-      if (resp.status === 403 || resp.status === 400 || resp.status === 401) {
-        const errData = await resp.json().catch(() => ({}));
-        setBindError(errData.error || '驗證失敗，請確認密碼與帳號設定');
-        return;
-      }
-      if (resp.ok) {
-        const data = await resp.json();
-        if (data && data.ok) {
-          boundResult = data;
-          // 強制刷新 Token 以取得最新的 Custom Claims
-          await user.getIdToken(true);
-        }
-      }
-    } catch (cfErr) {
-      console.warn("bindCadreGoogle Cloud Function 未就緒，嘗試本地備援寫入:", cfErr);
+    const idToken = await user.getIdToken();
+    const resp = await fetch(`${FUNCTIONS_BASE_URL}/bindCadreGoogle`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${idToken}`
+      },
+      body: JSON.stringify({ password, name: inputName })
+    });
+
+    if (!resp.ok) {
+      const errData = await resp.json().catch(() => ({}));
+      setBindError(errData.error || '驗證失敗，請確認密碼與帳號設定');
+      return;
     }
 
-    if (!boundResult) {
-      // 備援寫入流程 (適用於 Functions 尚未部署時之平滑過渡)
-      let validPass = 'shumei567sty';
-      try {
-        const setDoc = await db.collection('info').doc('set').get();
-        if (setDoc.exists && setDoc.data().pass) {
-          validPass = String(setDoc.data().pass);
-        }
-      } catch (_) {}
-
-      if (password !== validPass) {
-        setBindError('幹部認證密碼錯誤，請重新確認');
-        return;
-      }
-
-      const emailLower = user.email.trim().toLowerCase();
-      const [youthDoc, editorsDoc, adminsDoc] = await Promise.all([
-        db.collection('info').doc('youth').get().catch(() => null),
-        db.collection('info').doc('editors').get().catch(() => null),
-        db.collection('info').doc('admins').get().catch(() => null)
-      ]);
-
-      const youthLeaders = (youthDoc && youthDoc.exists && Array.isArray(youthDoc.data().leader)) ? youthDoc.data().leader : [];
-      const existingEditors = (editorsDoc && editorsDoc.exists) ? (editorsDoc.data() || {}) : {};
-      const existingAdmins = (adminsDoc && adminsDoc.exists && Array.isArray(adminsDoc.data().emails)) ? adminsDoc.data().emails : [];
-      let editorList = Array.isArray(existingEditors.editorList) ? [...existingEditors.editorList] : [...youthLeaders];
-      const editorsMap = { ...(existingEditors.editors || {}) };
-      const emailToName = { ...(existingEditors.emailToName || {}) };
-
-      const matchedKey = Object.keys(editorsMap).find(k => k === inputName || k.includes(inputName) || inputName.includes(k))
-        || editorList.find(k => k === inputName || k.includes(inputName) || inputName.includes(k));
-      const finalName = matchedKey ? (inputName.length > matchedKey.length ? inputName : matchedKey) : inputName;
-      const inherited = (matchedKey && editorsMap[matchedKey]) ? editorsMap[matchedKey] : {};
-      const canEdit = typeof inherited.canEdit === 'boolean' ? inherited.canEdit : Boolean(matchedKey);
-
-      if (!editorList.includes(finalName)) editorList.push(finalName);
-      editorsMap[finalName] = {
-        ...inherited,
-        name: finalName,
-        email: emailLower,
-        googleUid: user.uid,
-        canEdit,
-        active: true,
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-      };
-      emailToName[emailLower] = finalName;
-
-      const adminSet = new Set(existingAdmins.map(e => String(e || '').trim().toLowerCase()).filter(Boolean));
-      if (canEdit) adminSet.add(emailLower);
-
-      await db.collection('info').doc('editors').set({
-        editorList,
-        editors: editorsMap,
-        emailToName,
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-      }, { merge: true });
-
-      if (canEdit) {
-        await db.collection('info').doc('admins').set({
-          emails: Array.from(adminSet),
-          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-        }, { merge: true });
-      }
-
-      boundResult = { ok: true, name: finalName, canEdit };
+    const data = await resp.json().catch(() => null);
+    if (!data || !data.ok) {
+      setBindError((data && data.error) || '綁定失敗，請稍後再試');
+      return;
     }
+
+    // 強制刷新 Token 以取得最新的 Custom Claims
+    await user.getIdToken(true);
 
     isHandlingGoogleBindRedirect = true;
-    setLeaderSessionFlags({ canEdit: boundResult.canEdit, cadreName: boundResult.name });
+    setLeaderSessionFlags({ canEdit: data.canEdit, cadreName: data.name });
     if (googleCadreBindModalInstance) {
       googleCadreBindModalInstance.hide();
     }
@@ -441,7 +355,7 @@ async function submitGoogleCadreBinding(event) {
     window.location.href = '/youth/dashboard.html';
   } catch (err) {
     console.error("Google 幹部綁定失敗:", err);
-    setBindError('綁定失敗：' + (err.message || '無寫入權限，請聯絡管理員於幹部名單預填您的 Email。'));
+    setBindError('無法連線至認證伺服器，請稍後再試。');
   }
 }
 
@@ -456,9 +370,22 @@ auth.onAuthStateChanged(async (user) => {
 
   // 1. 匿名使用者或密碼登入核發之 Custom Token (`cadre_pwd_*`)
   if (user.isAnonymous || (!user.email && uid.startsWith('cadre_pwd_'))) {
-    if (isLeaderFlag) {
+    const tokenRes = await user.getIdTokenResult(true).catch(() => ({ claims: {} }));
+    const claims = (tokenRes && tokenRes.claims) || {};
+    if (isLeaderFlag && claims.cadre === true) {
       showLoading();
       window.location.href = '/youth/dashboard.html';
+    } else {
+      sessionStorage.removeItem('SHUMEI_LEADER_AUTH');
+      sessionStorage.removeItem('SHUMEI_CAN_EDIT');
+      sessionStorage.removeItem('SHUMEI_CADRE_NAME');
+      localStorage.removeItem('SHUMEI_LEADER_AUTH');
+      localStorage.removeItem('SHUMEI_USER_ROLE');
+      localStorage.removeItem('SHUMEI_CAN_EDIT');
+      localStorage.removeItem('SHUMEI_CADRE_NAME');
+      if (isLeaderFlag || user.isAnonymous) {
+        await auth.signOut().catch(() => {});
+      }
     }
     return;
   }

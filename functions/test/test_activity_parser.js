@@ -4,6 +4,7 @@
 
 const assert = require("assert");
 const {
+  parseActivityQueryIntent,
   isActivityAssignIntent,
   isActivityCreateIntent,
   normalizeDateTimeForActivity,
@@ -55,7 +56,7 @@ runTest("isActivityCreateIntent: 排除活動查詢、淨靈打卡、靈線查�
   assert.strictEqual(isActivityCreateIntent("近期活動", true), false);
   assert.strictEqual(isActivityCreateIntent("下月活動", true), false);
   assert.strictEqual(isActivityCreateIntent("12/5 跟王小明座談 感覺很好", true), false);
-  assert.strictEqual(isActivityCreateIntent("今天施光3次信徒", true), false);
+  assert.strictEqual(isActivityCreateIntent("今天淨靈3次信徒", true), false);
   assert.strictEqual(isActivityCreateIntent("王小明的介紹人是誰", true), false);
   assert.strictEqual(isActivityCreateIntent("建議：希望增加12/5提醒", true), false);
 });
@@ -160,6 +161,36 @@ runTest("matchTargetActivity: 依標題與日期比對既有活動（支援部�
   assert.strictEqual(matchTargetActivity(eventsList, "種子交換會", "12/5", ref).id, "e1");
   assert.strictEqual(matchTargetActivity(eventsList, "", "12/13", ref).id, "e2");
   assert.strictEqual(matchTargetActivity(eventsList, "不存在的活動", "", ref), null);
+});
+
+runTest("parseActivityQueryIntent: 支援「這個月活動」、「下個月活動」、「1月活動」、「近期活動」且不誤攔截建檔/指派/座談", () => {
+  const janRef = { year: 2027, month: 1, day: 1 };
+  assert.deepStrictEqual(parseActivityQueryIntent("這個月活動", janRef), { isQuery: true, mode: "month", targetYear: 2027, targetMonth: 1 });
+  assert.deepStrictEqual(parseActivityQueryIntent("這個月有什麼活動？", janRef), { isQuery: true, mode: "month", targetYear: 2027, targetMonth: 1 });
+  assert.deepStrictEqual(parseActivityQueryIntent("本月活動", janRef), { isQuery: true, mode: "month", targetYear: 2027, targetMonth: 1 });
+  assert.deepStrictEqual(parseActivityQueryIntent("@Shumei Helper 這個月的活動", janRef), { isQuery: true, mode: "month", targetYear: 2027, targetMonth: 1 });
+  assert.deepStrictEqual(parseActivityQueryIntent("下個月活動", janRef), { isQuery: true, mode: "month", targetYear: 2027, targetMonth: 2 });
+  assert.deepStrictEqual(parseActivityQueryIntent("下月有什麼活動", janRef), { isQuery: true, mode: "month", targetYear: 2027, targetMonth: 2 });
+
+  const decRef = { year: 2026, month: 12, day: 20 };
+  assert.deepStrictEqual(parseActivityQueryIntent("下個月活動", decRef), { isQuery: true, mode: "month", targetYear: 2027, targetMonth: 1 });
+  assert.deepStrictEqual(parseActivityQueryIntent("1月活動", decRef), { isQuery: true, mode: "month", targetYear: 2027, targetMonth: 1 });
+  assert.deepStrictEqual(parseActivityQueryIntent("請問3月份有哪些活動嗎", janRef), { isQuery: true, mode: "month", targetYear: 2027, targetMonth: 3 });
+
+  assert.deepStrictEqual(parseActivityQueryIntent("近期活動", janRef), { isQuery: true, mode: "upcoming" });
+  assert.deepStrictEqual(parseActivityQueryIntent("最近有什麼活動", janRef), { isQuery: true, mode: "upcoming" });
+  assert.deepStrictEqual(parseActivityQueryIntent("活動負責人", janRef), { isQuery: true, mode: "upcoming" });
+
+  assert.deepStrictEqual(parseActivityQueryIntent("這個月的活動有什麼", janRef), { isQuery: true, mode: "month", targetYear: 2027, targetMonth: 1 });
+  assert.strictEqual(isActivityCreateIntent("新增行程\n台中自然農法交流會\n2027/1/15\n13：00開始", true), true);
+  assert.strictEqual(isActivityCreateIntent("增加活動\n2027/1/15 台中自然農法交流會", true), true);
+
+  // 排除建檔、指派、建議與座談會查詢
+  assert.strictEqual(parseActivityQueryIntent("12月活動登錄\n12/4百淨靈\n12/13奉仕隊", decRef).isQuery, false);
+  assert.strictEqual(parseActivityQueryIntent("登錄活動 1/10 新年祭", janRef).isQuery, false);
+  assert.strictEqual(parseActivityQueryIntent("設定負責人 1/10 新年祭 松恩", janRef).isQuery, false);
+  assert.strictEqual(parseActivityQueryIntent("建議：希望增加活動通知", janRef).isQuery, false);
+  assert.strictEqual(parseActivityQueryIntent("本月座談會", janRef).isQuery, false);
 });
 
 console.log(`\n${failed === 0 ? "🎉" : "⚠️"} 全部 ${passed} 項活動登錄解析單元測試${failed === 0 ? "順利通過！" : `通過，${failed} 項失敗`}`);
