@@ -526,7 +526,7 @@ function buildUnboundFallbackMessage(evt, parsedEvent, personName, timingDesc) {
 
 由於負責人「${personName}」尚未於 LINE 完成幹部身分綁定，無法直接接收個人推播。
 請幹部提醒其在與機器人的 1 對 1 私聊中輸入：
-「幹部認證 [密碼] ${personName}」
+「幹部認證 專屬密碼 ${personName}」（不用加中括號）
 完成身分認證與綁定，或請幹部協助轉達活動籌備通知！
 
 🔗 活動頁面：

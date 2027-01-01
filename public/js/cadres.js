@@ -974,12 +974,12 @@ async function deleteCadreMapping() {
  * 複製專屬 LINE 認證指令 (以預留格式取代明碼密碼)
  */
 function copyCadreLineCommand(name) {
-  const cmd = `幹部認證 [專屬密碼] ${name}`;
-  copyTextToClipboard(cmd, `已複製格式「${cmd}」！請將 [專屬密碼] 換成幹部密碼後傳給幹部。`);
+  const cmd = `幹部認證 專屬密碼 ${name}`;
+  copyTextToClipboard(cmd, `已複製格式「${cmd}」！請將 專屬密碼 換成幹部密碼後傳給幹部（不用加中括號）。`);
 }
 
 function copySampleCommand() {
-  const cmd = `幹部認證 [專屬密碼] 您的姓名`;
+  const cmd = `幹部認證 專屬密碼 您的姓名`;
   copyTextToClipboard(cmd, `已複製範例指令格式「${cmd}」`);
 }
 
