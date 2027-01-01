@@ -44,6 +44,79 @@
         white-space: nowrap;
         flex-shrink: 0;
       }
+      #live-sync-badge {
+        font-size: 11px;
+        white-space: nowrap;
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .live-sync-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #22c55e;
+        box-shadow: 0 0 8px rgba(34, 197, 94, 0.85);
+        animation: livePulse 2s infinite;
+      }
+      @keyframes livePulse {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50% { opacity: 0.45; transform: scale(0.82); }
+      }
+      /* Real-time New Member Toast Notification */
+      #member-toast-container {
+        position: fixed;
+        top: 72px;
+        right: 18px;
+        z-index: 1085;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        max-width: 360px;
+        width: calc(100vw - 32px);
+        pointer-events: none;
+      }
+      .member-live-toast {
+        pointer-events: auto;
+        background: rgba(15, 23, 42, 0.9);
+        color: #f8fafc;
+        border: 1px solid rgba(0, 243, 255, 0.45);
+        border-left: 4px solid #00F3FF;
+        border-radius: 14px;
+        padding: 12px 14px;
+        backdrop-filter: blur(15px);
+        -webkit-backdrop-filter: blur(15px);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38), 0 0 14px rgba(0, 243, 255, 0.16);
+        animation: toastSpringIn 0.36s cubic-bezier(0.34, 1.56, 0.64, 1);
+      }
+      html[data-theme="light"] .member-live-toast,
+      body.light-mode .member-live-toast {
+        background: rgba(255, 255, 255, 0.94);
+        color: #0f172a;
+        border-color: rgba(2, 132, 199, 0.35);
+        border-left-color: #0284c7;
+        box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+      }
+      @keyframes toastSpringIn {
+        from { opacity: 0; transform: translateY(-14px) scale(0.96); }
+        to { opacity: 1; transform: translateY(0) scale(1); }
+      }
+      .new-member-highlight {
+        animation: newRowGlow 3.2s ease-out;
+      }
+      @keyframes newRowGlow {
+        0% { background-color: rgba(0, 243, 255, 0.24); box-shadow: inset 0 0 0 1px rgba(0, 243, 255, 0.6); }
+        70% { background-color: rgba(0, 243, 255, 0.1); }
+        100% { background-color: transparent; box-shadow: none; }
+      }
+      @media (max-width: 576px) {
+        #member-toast-container {
+          top: 62px;
+          right: 50%;
+          transform: translateX(50%);
+        }
+      }
       /* Mobile Modal Usability Optimization */
       @media (max-width: 576px) {
         #admin-mode-badge {
@@ -93,6 +166,7 @@
         <img onclick="this.classList.toggle('zoomed')" class="logo-zoomable" src="/logo.png" alt="Logo">
         <span>秀明青年</span>
         <span id="admin-mode-badge" class="badge rounded-pill ms-2 d-none" style="font-size: 11px;"></span>
+        <span id="live-sync-badge" class="badge rounded-pill ms-1 bg-success bg-opacity-25 text-success border border-success border-opacity-50 d-none" title="已開啟 Firestore 即時同步監聽"><span class="live-sync-dot"></span>即時同步</span>
       </h1>
       <!-- Desktop navigation -->
       <div class="app-header-nav desktop-only">
@@ -120,6 +194,9 @@
         </button>
       </div>
     </header>
+
+    <!-- Real-time New Member Toast Container -->
+    <div id="member-toast-container" aria-live="polite" aria-atomic="true"></div>
 
     <!-- Query Password Overlay -->
     <div id="queryPasswordModal" class="query-pwd-overlay" style="display: none;">
@@ -281,6 +358,7 @@
                 <option value="青年部">青年部</option>
                 <option value="大學生">大學生</option>
                 <option value="男子部">男子部</option>
+                <option value="婦女部">婦女部</option>
               </select>
               <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>

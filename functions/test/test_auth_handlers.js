@@ -7,10 +7,13 @@
 const assert = require('assert');
 const {
   normalizeEmail,
+  timingSafePasswordEqual,
   buildMemberDirectoryEntry,
   computeSyncedAdminsEmails,
   resolveCadreBinding,
-  rebuildMemberDirectory
+  resolveLineEditorBinding,
+  rebuildMemberDirectory,
+  parseEditorAuthCommand
 } = require('../authHandlers');
 
 console.log('🧪 開始執行幹部權限綁定與無個資名冊單元測試...\n');
@@ -144,7 +147,7 @@ async function runAllTests() {
     assert.deepStrictEqual(synced.sort(), ['activeedit@gmail.com', 'super@gmail.com']);
   });
 
-  await test('resolveCadreBinding: 同一幹部更換綁定 Gmail 時應清除舊的 emailToName 與舊 admins 白名單', () => {
+  await test('resolveCadreBinding: 已綁定其他 Google 帳號的幹部應拒絕覆蓋 (ALREADY_BOUND / 409)，同一帳號重綁允許', () => {
     const existingEditors = {
       editorList: ['泰佑'],
       editors: {
@@ -152,15 +155,108 @@ async function runAllTests() {
       },
       emailToName: { 'old@gmail.com': '泰佑' }
     };
-    const result = resolveCadreBinding(existingEditors, { emails: ['old@gmail.com'] }, ['泰佑'], {
-      email: 'new@gmail.com',
+    assert.throws(
+      () => resolveCadreBinding(existingEditors, { emails: ['old@gmail.com'] }, ['泰佑'], {
+        email: 'new@gmail.com',
+        uid: 'uid_attacker',
+        inputName: '泰佑'
+      }),
+      (err) => err && err.code === 'ALREADY_BOUND' && err.statusCode === 409
+    );
+
+    const sameAccount = resolveCadreBinding(existingEditors, { emails: ['old@gmail.com'] }, ['泰佑'], {
+      email: 'OLD@gmail.com',
       uid: 'uid_taiyo',
       inputName: '泰佑'
     });
-    assert.strictEqual(result.emailToName['old@gmail.com'], undefined);
-    assert.strictEqual(result.emailToName['new@gmail.com'], '泰佑');
-    assert.strictEqual(result.adminsEmails.includes('old@gmail.com'), false);
-    assert.strictEqual(result.adminsEmails.includes('new@gmail.com'), true);
+    assert.strictEqual(sameAccount.finalNameKey, '泰佑');
+    assert.strictEqual(sameAccount.emailToName['old@gmail.com'], '泰佑');
+    assert.strictEqual(sameAccount.adminsEmails.includes('old@gmail.com'), true);
+  });
+
+  await test('timingSafePasswordEqual: 常數時間比對相符、不符、長度不同與空值', () => {
+    assert.strictEqual(timingSafePasswordEqual('abc123', 'abc123'), true);
+    assert.strictEqual(timingSafePasswordEqual('  abc123  ', 'abc123'), true);
+    assert.strictEqual(timingSafePasswordEqual('abc124', 'abc123'), false);
+    assert.strictEqual(timingSafePasswordEqual('abc', 'abc123'), false);
+    assert.strictEqual(timingSafePasswordEqual('', ''), false);
+    assert.strictEqual(timingSafePasswordEqual('abc123', ''), false);
+    assert.strictEqual(timingSafePasswordEqual(null, 'abc123'), false);
+  });
+
+  await test('resolveCadreBinding: 禁止以任意 2 字子字串劫持既有幹部 (例如 蔡松 != 蔡松恩)', () => {
+    const existingEditors = {
+      editorList: ['蔡松恩'],
+      editors: {
+        '蔡松恩': { name: '蔡松恩', email: 'songen@gmail.com', canEdit: true, active: true }
+      },
+      emailToName: { 'songen@gmail.com': '蔡松恩' }
+    };
+    const result = resolveCadreBinding(existingEditors, { emails: ['songen@gmail.com'] }, ['蔡松恩'], {
+      email: 'stranger@gmail.com',
+      uid: 'uid_stranger',
+      inputName: '蔡松'
+    });
+    assert.strictEqual(result.finalNameKey, '蔡松');
+    assert.strictEqual(result.canEdit, false);
+    assert.strictEqual(result.editorsMap['蔡松恩'].email, 'songen@gmail.com');
+    assert.strictEqual(result.adminsEmails.includes('stranger@gmail.com'), false);
+  });
+
+  await test('resolveLineEditorBinding: 支援未綁定簡稱升級、拒絕覆蓋已綁定 LINE 帳號、防止 2 字劫持', () => {
+    const unboundEditors = {
+      editorList: ['松恩'],
+      editors: {
+        '松恩': { name: '松恩', roleTitle: '小組長', group: '松恩組', canEdit: true, active: true }
+      },
+      lineUserIdToName: {},
+      emailToName: { 'songen@gmail.com': '松恩' }
+    };
+    const upgraded = resolveLineEditorBinding(unboundEditors, ['松恩'], {
+      userId: 'U_SONGEN',
+      userName: '松恩LINE',
+      inputName: '蔡松恩',
+      nowStr: '2027/01/01'
+    });
+    assert.strictEqual(upgraded.conflict, false);
+    assert.strictEqual(upgraded.finalNameKey, '蔡松恩');
+    assert.strictEqual(upgraded.alias, '松恩');
+    assert.strictEqual(upgraded.canEdit, true);
+    assert.strictEqual(upgraded.lineUserIdToName['U_SONGEN'], '蔡松恩');
+    assert.strictEqual(upgraded.emailToName['songen@gmail.com'], '蔡松恩');
+
+    const alreadyBound = {
+      editorList: ['蔡松恩'],
+      editors: {
+        '蔡松恩': { name: '蔡松恩', lineUserId: 'U_SONGEN', canEdit: true, active: true }
+      },
+      lineUserIdToName: { 'U_SONGEN': '蔡松恩' }
+    };
+    const conflict = resolveLineEditorBinding(alreadyBound, ['蔡松恩'], {
+      userId: 'U_OTHER',
+      userName: '其他帳號',
+      inputName: '蔡松恩'
+    });
+    assert.strictEqual(conflict.conflict, true);
+    assert.strictEqual(conflict.matchedTargetKey, '蔡松恩');
+
+    const reauthSame = resolveLineEditorBinding(alreadyBound, ['蔡松恩'], {
+      userId: 'U_SONGEN',
+      userName: '松恩新暱稱',
+      inputName: '蔡松恩'
+    });
+    assert.strictEqual(reauthSame.conflict, false);
+    assert.strictEqual(reauthSame.editorsMap['蔡松恩'].lineDisplayName, '松恩新暱稱');
+
+    const hijackAttempt = resolveLineEditorBinding(alreadyBound, ['蔡松恩'], {
+      userId: 'U_ATTACKER',
+      userName: '攻擊者',
+      inputName: '蔡松'
+    });
+    assert.strictEqual(hijackAttempt.conflict, false);
+    assert.strictEqual(hijackAttempt.finalNameKey, '蔡松');
+    assert.strictEqual(hijackAttempt.canEdit, false);
+    assert.strictEqual(hijackAttempt.editorsMap['蔡松恩'].lineUserId, 'U_SONGEN');
   });
 
   await test('rebuildMemberDirectory: 讀取 member 集合並排序寫入 info/member_directory (無 PII)', async () => {
@@ -210,6 +306,45 @@ async function runAllTests() {
       assert.strictEqual('phone' in m, false);
       assert.strictEqual('tel' in m, false);
       assert.strictEqual('adress' in m, false);
+    });
+  });
+
+  await test('parseEditorAuthCommand: 相容空白、中括號(全半形/混用)、無空白與純查詢說明', () => {
+    assert.deepStrictEqual(parseEditorAuthCommand('幹部認證 mypass 官泰佑'), {
+      isAuthIntent: true,
+      isValid: true,
+      password: 'mypass',
+      name: '官泰佑'
+    });
+    assert.deepStrictEqual(parseEditorAuthCommand('幹部認證［mypass]官泰佑'), {
+      isAuthIntent: true,
+      isValid: true,
+      password: 'mypass',
+      name: '官泰佑'
+    });
+    assert.deepStrictEqual(parseEditorAuthCommand('幹部認證［mypass］蕭惠婷'), {
+      isAuthIntent: true,
+      isValid: true,
+      password: 'mypass',
+      name: '蕭惠婷'
+    });
+    assert.deepStrictEqual(parseEditorAuthCommand('幹部認證 [mypass] [官泰佑]'), {
+      isAuthIntent: true,
+      isValid: true,
+      password: 'mypass',
+      name: '官泰佑'
+    });
+    assert.deepStrictEqual(parseEditorAuthCommand('幹部認證'), {
+      isAuthIntent: true,
+      isValid: false
+    });
+    assert.deepStrictEqual(parseEditorAuthCommand('幹部認證啊'), {
+      isAuthIntent: true,
+      isValid: false
+    });
+    assert.deepStrictEqual(parseEditorAuthCommand('近期活動'), {
+      isAuthIntent: false,
+      isValid: false
     });
   });
 

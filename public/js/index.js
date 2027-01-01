@@ -355,6 +355,8 @@ async function submitGoogleCadreBinding(event) {
         fallbackMsg = 'Google 登入憑證已失效，請重新登入後再試';
       } else if (resp.status === 403) {
         fallbackMsg = '幹部密碼錯誤，請重新確認後再試';
+      } else if (resp.status === 409) {
+        fallbackMsg = '此幹部姓名已綁定其他 Google 帳號，請聯絡管理員協助處理';
       } else if (resp.status === 429) {
         fallbackMsg = '驗證失敗次數過多，已暫時鎖定，請稍後再試';
       } else if (resp.status === 503) {
@@ -368,7 +370,6 @@ async function submitGoogleCadreBinding(event) {
       setBindError(data.error || '幹部綁定失敗，請聯絡管理員');
       return;
     }
-
     // 強制刷新 Token 以取得最新的 Custom Claims
     await user.getIdToken(true);
 
@@ -397,9 +398,22 @@ auth.onAuthStateChanged(async (user) => {
 
   // 1. 匿名使用者或密碼登入核發之 Custom Token (`cadre_pwd_*`)
   if (user.isAnonymous || (!user.email && uid.startsWith('cadre_pwd_'))) {
-    if (isLeaderFlag) {
+    const tokenRes = await user.getIdTokenResult(true).catch(() => ({ claims: {} }));
+    const claims = (tokenRes && tokenRes.claims) || {};
+    if (isLeaderFlag && claims.cadre === true) {
       showLoading();
       window.location.href = '/youth/dashboard.html';
+    } else {
+      sessionStorage.removeItem('SHUMEI_LEADER_AUTH');
+      sessionStorage.removeItem('SHUMEI_CAN_EDIT');
+      sessionStorage.removeItem('SHUMEI_CADRE_NAME');
+      localStorage.removeItem('SHUMEI_LEADER_AUTH');
+      localStorage.removeItem('SHUMEI_USER_ROLE');
+      localStorage.removeItem('SHUMEI_CAN_EDIT');
+      localStorage.removeItem('SHUMEI_CADRE_NAME');
+      if (isLeaderFlag || user.isAnonymous) {
+        await auth.signOut().catch(() => {});
+      }
     }
     return;
   }

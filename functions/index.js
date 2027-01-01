@@ -37,13 +37,17 @@ const {
   buildSeminarRegistrationFlexMessage
 } = require("./nameResolver");
 const {
+  normalizeEmail,
   resolveCadreBinding,
-  rebuildMemberDirectory
+  resolveLineEditorBinding,
+  rebuildMemberDirectory,
+  parseEditorAuthCommand
 } = require("./authHandlers");
 const {
   createSeedExchangeEndpoints
 } = require("./seedExchangeHandlers");
 const {
+  parseActivityQueryIntent,
   isActivityAssignIntent,
   isActivityCreateIntent,
   resolveActivityResponsiblePersons,
@@ -60,7 +64,6 @@ const {
   resolveAdmissionPart,
   alignNameToMemberBook,
   findDuplicateMember,
-  inferMemberLeader,
   PENDING_ADMISSION_TTL_MS,
   parsePendingAdmissionDateReply,
   looksLikeDateAttempt,
@@ -95,7 +98,7 @@ const geminiApiKey = defineSecret("GEMINI_API_KEY");
 
 // 1. Function to handle LINE Webhook (Fast Response with HMAC-SHA256 Signature Verification)
 exports.lineWebhook = onRequest(
-  { secrets: [lineChannelSecret, lineChannelAccessToken, geminiApiKey], region: "asia-east1" },
+  { secrets: [lineChannelSecret], region: "asia-east1" },
   createLineWebhookHandler({
     getChannelSecret: () => lineChannelSecret.value(),
     pubsub,
@@ -147,7 +150,7 @@ function getFriendlyErrorMessage(err, context = "general") {
   }
   if (errMsg.includes("JSON") || errMsg.includes("AI 解析失敗")) {
     if (context === "jyorei") {
-      return "🙏 淨靈打卡格式未能完全辨識～\n💡 建議直接輸入例如：「今天施光2次信徒」或「今天跟小明淨靈3次」。";
+      return "🙏 淨靈打卡格式未能完全辨識～\n💡 建議直接輸入例如：「今天淨靈2次信徒」或「今天跟小明淨靈3次」。";
     }
     if (context === "ocr") {
       return "📷 願書辨識未完全成功，照片可能反光或傾斜，請盡量由上往下平拍再傳送一次！";
@@ -228,7 +231,7 @@ async function commitAdmissionMember({ memberDocs, admissionData, joinDate, edit
     : "";
 
   const replyText = appendModelTag(
-    `🎉 收到入信願書！已成功為「${admissionData.name}」建立成員資料。\n\n📅 入信日期：${joinDate} (編號: ${joinDateId})\n🎂 出生日期：${admissionData.born || "未註明"}\n🤝 介紹人：${guideList.join("、") || "無"}\n🌾 世話人：${admissionData.sewajin || "無"}\n🚩 所屬組長：${admissionData.leader || "未分組"}\n🏛️ 所屬部門：${admissionData.part || "青年部"}\n📞 電話：${admissionData.phone || admissionData.tel || "未註明"}\n🏠 地址：${admissionData.adress || "未註明"}\n✍️ 建檔人員：${editorLabel}${alignNotice}${unclearNote}\n\n🔗 點此查看青年部名冊：\n${webUrl}`,
+    `🎉 收到入信願書！已成功為「${admissionData.name}」建立成員資料。\n\n📅 入信日期：${joinDate} (編號: ${joinDateId})\n🎂 出生日期：${admissionData.born || "未註明"}\n🤝 介紹人：${guideList.join("、") || "無"}\n🌾 世話人：${admissionData.sewajin || "無"}\n🚩 所屬組別：${admissionData.leader || "未分組（待統一安排）"}\n🏛️ 所屬部門：${admissionData.part || "青年部"}\n📞 電話：${admissionData.phone || admissionData.tel || "未註明"}\n🏠 地址：${admissionData.adress || "未註明"}\n✍️ 建檔人員：${editorLabel}${alignNotice}${unclearNote}\n\n🔗 點此查看青年部名冊：\n${webUrl}`,
     usedModel
   );
 
@@ -260,21 +263,39 @@ exports.processLineEvent = onMessagePublished(
       channelAccessToken: lineChannelAccessToken.value()
     });
 
+    // 安全上限：避免過長文字觸發過量 AI Token 消耗
+    const MAX_MESSAGE_LENGTH = 2000;
+    if (!isImage && userMessage.length > MAX_MESSAGE_LENGTH) {
+      if (isPrivateChat) {
+        await replyOrPushMessage(client, {
+          replyToken,
+          userId,
+          isPrivateChat,
+          logger,
+          messages: [{ type: "text", text: "⚠️ 訊息內容過長（上限 2,000 字），請精簡後再試。" }]
+        });
+      }
+      return;
+    }
+
     // 判斷是否需要處理
     const lowerMessage = userMessage.toLowerCase();
     const isTagged = lowerMessage.includes("@shumei helper");
 
     // 關鍵字判斷
     const isGenericStatsCmd = /^(?:統計|查詢統計|統計查詢|查看統計|統計結果|各項統計)$/.test(userMessage.trim());
-    const isEditorAuthCmd = /^(?:幹部認證|綁定幹部|編輯認證)\s+(\S+)\s+(.+)$/.test(userMessage.trim());
+    const editorAuthParsed = parseEditorAuthCommand(userMessage);
+    const isEditorAuthCmd = editorAuthParsed.isAuthIntent;
     const isEditorListCmd = /^(?:編輯人員名單|幹部名單|查看編輯人員)$/.test(userMessage.trim());
     const isBindLeaderGroupCmd = /^(?:@shumei\s+helper\s+)?(?:綁定小組長群組|設定小組長群組|綁定青年部小組長群組|綁定通知群組)$/i.test(userMessage.trim());
     const isDutySyncCmd = /^(?:@shumei\s+helper\s+)?(?:同步值班表|更新值班表|同步行事曆)$/i.test(userMessage.trim());
     const isDutyQueryCmd = /^(?:@shumei\s+helper\s+)?(?:值班|值宿|值班表|值宿表|近期值班|本週值班|本月值班|今日值班|今天誰值班|誰值班|我的值班)$/i.test(userMessage.trim());
-    const isJyoreiKeyword = /淨靈|施光|御光|jyorei/i.test(userMessage);
+    const isJyoreiKeyword = /淨靈|御光|jyorei/i.test(userMessage);
     const isLineageKeyword = /介紹人|世話人|組長|下線|靈線|電話|住址|地址/.test(userMessage);
     const isSeminarKeyword = /登記|紀錄|座談|回報/.test(userMessage);
-    const isActivityCmd = /^(?:活動|活動查詢|查詢活動|近期活動|活動日程|本月活動|下月活動|活動清單|活動負責人)$/.test(userMessage.trim()) || userMessage.includes("近期活動") || userMessage.includes("活動日程") || userMessage.includes("活動負責人") || (isPrivateChat && userMessage.trim() === "活動");
+    const todayTaipeiForRouting = getTaipeiDate();
+    const activityQueryIntent = parseActivityQueryIntent(userMessage, todayTaipeiForRouting);
+    const isActivityCmd = activityQueryIntent.isQuery || (isPrivateChat && userMessage.trim() === "活動");
     const isActivityAssignCmd = !isActivityCmd && isActivityAssignIntent(userMessage);
     const isActivityCreateCmd = !isActivityCmd && !isActivityAssignCmd && isActivityCreateIntent(userMessage, isPrivateChat);
     const isFeedbackQueryCmd = /^(?:查看建議|升級建議|建議清單|待確認建議|查看反饋|反饋清單)$/.test(userMessage.trim());
@@ -351,10 +372,23 @@ exports.processLineEvent = onMessagePublished(
         return;
       }
 
+      if (!editorAuthParsed.isValid) {
+        await replyOrPushMessage(client, {
+          replyToken,
+          userId,
+          isPrivateChat,
+          logger,
+          messages: [{
+            type: "text",
+            text: "🔑【幹部認證格式說明】\n請直接輸入（不用加中括號，用空白隔開即可）：\n\n幹部認證 密碼 您的姓名\n\n💡 範例：\n幹部認證 專屬密碼 王小明\n\n※ 認證密碼請洽青年部負責幹部。"
+          }]
+        });
+        return;
+      }
+
       try {
-        const match = userMessage.trim().match(/^(?:幹部認證|綁定幹部|編輯認證)\s+(\S+)\s+(.+)$/);
-        const inputPass = match[1].trim();
-        const inputName = match[2].trim();
+        const inputPass = editorAuthParsed.password;
+        const inputName = editorAuthParsed.name;
 
         const authResult = await verifyLineCadrePassword({
           db,
@@ -378,94 +412,42 @@ exports.processLineEvent = onMessagePublished(
 
         const youthLeaders = (youthDoc.exists && Array.isArray(youthDoc.data().leader)) ? youthDoc.data().leader : [];
         const existingEditorsData = editorsDoc.exists ? editorsDoc.data() : {};
-        let currentEditorList = Array.isArray(existingEditorsData.editorList)
-          ? [...existingEditorsData.editorList]
-          : [...youthLeaders];
-        const updatedEditorsMap = existingEditorsData.editors || {};
-        const updatedLineMap = existingEditorsData.lineUserIdToName || {};
 
-        // 智慧比對既有幹部 (支援全名與簡稱/別名雙向匹配，例如「蔡松恩」vs「松恩」、「官泰佑」vs「泰佑」)
-        let matchedTargetKey = null;
-        for (const key of Object.keys(updatedEditorsMap)) {
-          const item = updatedEditorsMap[key] || {};
-          const alias = (item.alias || '').trim();
-          const itemName = (item.name || key).trim();
+        const binding = resolveLineEditorBinding(existingEditorsData, youthLeaders, {
+          userId,
+          userName,
+          inputName,
+          nowStr
+        });
 
-          if (key === inputName || itemName === inputName || (alias && alias === inputName)) {
-            matchedTargetKey = key;
-            break;
-          }
-          if (inputName.length >= 2 && (key.includes(inputName) || inputName.includes(key))) {
-            matchedTargetKey = key;
-            break;
-          }
+        if (binding.conflict) {
+          await client.replyMessage({
+            replyToken,
+            messages: [{
+              type: "text",
+              text: `⚠️「${binding.matchedTargetKey}」已綁定其他 LINE 帳號，為確保帳號安全無法直接覆蓋。若需更換綁定，請聯絡管理員於網頁「幹部管理」頁先解除原綁定。`
+            }]
+          });
+          return;
         }
 
-        if (!matchedTargetKey) {
-          for (const item of currentEditorList) {
-            if (item === inputName || (inputName.length >= 2 && (item.includes(inputName) || inputName.includes(item)))) {
-              matchedTargetKey = item;
-              break;
-            }
-          }
-        }
-
-        let finalNameKey = inputName;
-        let inheritedData = {};
-
-        if (matchedTargetKey) {
-          inheritedData = updatedEditorsMap[matchedTargetKey] || {};
-          // 若原先為短簡稱 (如「松恩」) 而輸入為長全名 (如「蔡松恩」)，升級為全名並記錄簡稱別名
-          if (inputName.length > matchedTargetKey.length) {
-            finalNameKey = inputName;
-            inheritedData.alias = matchedTargetKey;
-            delete updatedEditorsMap[matchedTargetKey];
-            currentEditorList = currentEditorList.map(n => n === matchedTargetKey ? finalNameKey : n);
-          } else {
-            finalNameKey = matchedTargetKey;
-            if (inputName !== finalNameKey && !inheritedData.alias) {
-              inheritedData.alias = inputName;
-            }
-          }
-        } else {
-          currentEditorList.push(finalNameKey);
-        }
-
-        currentEditorList = Array.from(new Set(currentEditorList));
-
-        // 整合職稱與組別資訊
-        const roleTitle = inheritedData.roleTitle || "小組長";
-        const group = inheritedData.group || (finalNameKey.includes("組") ? finalNameKey : `${inheritedData.alias || finalNameKey}組`);
-        const compositeRole = inheritedData.role || `${roleTitle} • ${group}`;
-
-        updatedEditorsMap[finalNameKey] = {
-          ...inheritedData,
-          name: finalNameKey,
-          lineDisplayName: userName,
-          lineUserId: userId,
-          role: compositeRole,
-          roleTitle: roleTitle,
-          group: group,
-          active: true,
-          verifiedAt: nowStr,
-          updatedAt: admin.firestore.FieldValue.serverTimestamp()
-        };
-
-        updatedLineMap[userId] = finalNameKey;
+        binding.editorsMap[binding.finalNameKey].updatedAt = admin.firestore.FieldValue.serverTimestamp();
 
         await db.collection("info").doc("editors").set({
-          editorList: currentEditorList,
-          editors: updatedEditorsMap,
-          lineUserIdToName: updatedLineMap,
+          editorList: binding.editorList,
+          editors: binding.editorsMap,
+          lineUserIdToName: binding.lineUserIdToName,
+          emailToName: binding.emailToName,
           updatedAt: admin.firestore.FieldValue.serverTimestamp()
         }, { merge: true });
 
-        const aliasHint = inheritedData.alias ? ` (簡稱/別名：${inheritedData.alias})` : "";
+        const aliasHint = binding.alias ? ` (簡稱/別名：${binding.alias})` : "";
+        const editStatus = binding.canEdit ? "已啟用（可編輯）" : "已啟用（唯讀，待管理員開放編輯）";
         await client.replyMessage({
           replyToken,
           messages: [{
             type: "text",
-            text: `🎉 幹部身分認證成功！\n\n👤 編輯人員姓名：${finalNameKey}${aliasHint}\n📱 LINE 暱稱：${userName}\n🏢 所屬組別：${group}\n🔑 權限狀態：已啟用\n\n您已正式登錄至資料庫 [info/editors] 幹部名冊中，現在可以直接拍照上傳入信願書或私聊查詢成員聯絡資訊！`
+            text: `🎉 幹部身分認證成功！\n\n👤 編輯人員姓名：${binding.finalNameKey}${aliasHint}\n📱 LINE 暱稱：${userName}\n🏢 所屬組別：${binding.group}\n🔑 權限狀態：${editStatus}\n\n您已正式登錄至資料庫 [info/editors] 幹部名冊中！`
           }]
         });
         return;
@@ -494,7 +476,7 @@ exports.processLineEvent = onMessagePublished(
       if (!authStatus.isEditor) {
         await client.replyMessage({
           replyToken,
-          messages: [{ type: "text", text: "🔒 綁定通知群組僅限已認證幹部操作。請先在私聊輸入「幹部認證 [密碼] [您的姓名]」。" }]
+          messages: [{ type: "text", text: "🔒 綁定通知群組僅限已認證幹部操作。請先在私聊輸入：\n幹部認證 專屬密碼 您的姓名（不用加中括號）" }]
         });
         return;
       }
@@ -609,7 +591,7 @@ exports.processLineEvent = onMessagePublished(
       if (!authStatus.isEditor) {
         await client.replyMessage({
           replyToken,
-          messages: [{ type: "text", text: "🔒 您尚未綁定幹部身分。\n請輸入：「幹部認證 [密碼] [您的姓名]」完成認證。" }]
+          messages: [{ type: "text", text: "🔒 您尚未綁定幹部身分。\n請輸入：\n幹部認證 專屬密碼 您的姓名（不用加中括號）" }]
         });
         return;
       }
@@ -709,7 +691,7 @@ exports.processLineEvent = onMessagePublished(
 - 座談會 (與青年座談、座談登記、心得、座談統計、歷史查詢有關)
 - 入信願書 (與紙本願書、拍照辨識、OCR、新信徒建檔、欄位辨識有關)
 - 活動日程 (與活動通知、行事曆、活動負責人提醒、活動報名有關)
-- 淨靈統計 (與淨靈人次登記、施光回報、御神體、淨靈統計有關)
+- 淨靈統計 (與淨靈人次登記、淨靈回報、御神體、淨靈統計有關)
 - 成員資料 (與名冊、靈線、介紹人、世話人、電話地址有關)
 - 系統功能 (與小助理系統介面、操作流程、通知提醒、通用功能有關)
 - 其他建議 (不屬於以上類別的其他建議)
@@ -764,7 +746,7 @@ exports.processLineEvent = onMessagePublished(
           replyToken,
           messages: [{
             type: "text",
-            text: `📊【秀明小助理 統計與查詢導引】\n\n請問您想查看哪一項統計或名單呢？請直接輸入關鍵字：\n\n1. 🙏 輸入「淨靈統計」：查詢全會與個人累積施光人次\n2. 🍑 輸入「本月座談會」：查詢當月青年座談名單與日程\n3. 📅 輸入「近期活動」：查詢近期籌辦活動與負責人日程\n4. 🌿 輸入「介紹人 王小明」：查詢成員靈線與聯絡資訊\n\n💡 若您希望小助理增加其他專屬統計功能，歡迎隨時回覆「建議：想要新增...」，小助理會為您記錄喔！`
+            text: `📊【秀明小助理 統計與查詢導引】\n\n請問您想查看哪一項統計或名單呢？請直接輸入關鍵字：\n\n1. 🙏 輸入「淨靈統計」：查詢全會與個人累積淨靈人次\n2. 🍑 輸入「本月座談會」：查詢當月青年座談名單與日程\n3. 📅 輸入「近期活動」：查詢近期籌辦活動與負責人日程\n4. 🌿 輸入「介紹人 王小明」：查詢成員靈線與聯絡資訊\n\n💡 若您希望小助理增加其他專屬統計功能，歡迎隨時回覆「建議：想要新增...」，小助理會為您記錄喔！`
           }]
         });
         return;
@@ -862,25 +844,46 @@ exports.processLineEvent = onMessagePublished(
     if (isImage) {
       try {
         const authStatus = await checkEditorPermission(userId);
-        // 若在 1 對 1 私聊傳圖片，驗證是否為已認證編輯人員
-        if (isPrivateChat && !authStatus.isEditor) {
-          await replyOrPushMessage(client, {
-            replyToken,
-            userId,
-            isPrivateChat,
-            logger,
-            messages: [{
-              type: "text",
-              text: "🔒 權限不足：拍照上傳「入信願書」新增成員僅限授權幹部操作。\n\n若您是幹部，請先在 1 對 1 私聊輸入指令完成認證：\n幹部認證 [專屬密碼] [您的姓名]\n\n※ 認證密碼請洽青年部負責幹部。"
-            }]
-          });
+        // 所有聊天場景（私聊與群組）均須為已認證幹部才可觸發入信願書 OCR
+        if (!authStatus.isEditor) {
+          if (isPrivateChat) {
+            await replyOrPushMessage(client, {
+              replyToken,
+              userId,
+              isPrivateChat,
+              logger,
+              messages: [{
+                type: "text",
+                text: "🔒 權限不足：拍照上傳「入信願書」新增成員僅限授權幹部操作。\n\n若您是幹部，請先在 1 對 1 私聊輸入指令完成認證：\n幹部認證 專屬密碼 您的姓名（不用加中括號）\n\n※ 認證密碼請洽青年部負責幹部。"
+              }]
+            });
+          } else {
+            logger.info(`[OCR] Ignoring image from non-editor in group/room (userId=${userId || "unknown"})`);
+          }
           return;
         }
         const editorLabel = authStatus.editorName ? `${authStatus.editorName} (LINE)` : `${userName} (LINE)`;
         const blobClient = new messagingApi.MessagingApiBlobClient({ channelAccessToken: lineChannelAccessToken.value() });
         const stream = await blobClient.getMessageContent(event.message.id);
+        const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
         const chunks = [];
+        let totalBytes = 0;
         for await (const chunk of stream) {
+          totalBytes += chunk.length;
+          if (totalBytes > MAX_IMAGE_BYTES) {
+            if (typeof stream.destroy === "function") stream.destroy();
+            logger.warn(`[OCR] Image rejected: exceeded ${MAX_IMAGE_BYTES} bytes limit`);
+            if (isPrivateChat) {
+              await replyOrPushMessage(client, {
+                replyToken,
+                userId,
+                isPrivateChat,
+                logger,
+                messages: [{ type: "text", text: "⚠️ 圖片檔案過大（上限 10 MB），請壓縮後再重新上傳。" }]
+              });
+            }
+            return;
+          }
           chunks.push(chunk);
         }
         const imageBuffer = Buffer.concat(chunks);
@@ -955,13 +958,9 @@ exports.processLineEvent = onMessagePublished(
           model: aiResponse.usedModel || null
         });
 
-        // 情況 A：已辨識出為願書且取得入信者姓名（含防重複檢查、名冊對齊、自動推斷組長；缺入信日期改暫存 15 分鐘待補）
+        // 情況 A：已辨識出為願書且取得入信者姓名（含防重複檢查、名冊對齊；因統一上傳不自動分組；缺入信日期改暫存 15 分鐘待補）
         if (parsedData.isAdmissionForm && parsedName) {
-          const [memberSnap, youthDoc, editorsDoc] = await Promise.all([
-            db.collection("member").get(),
-            db.collection("info").doc("youth").get().catch(() => null),
-            db.collection("info").doc("editors").get().catch(() => null)
-          ]);
+          const memberSnap = await db.collection("member").get();
 
           const memberDocs = [];
           memberSnap.forEach((doc) => {
@@ -993,18 +992,6 @@ exports.processLineEvent = onMessagePublished(
             guideAlignNotes.push(`${cleanedSewajin} → ${alignedSewajin}`);
           }
 
-          const validLeaders = (youthDoc && youthDoc.exists && Array.isArray(youthDoc.data().leader))
-            ? youthDoc.data().leader
-            : [];
-          const editorsMap = (editorsDoc && editorsDoc.exists && editorsDoc.data().editors) || {};
-          const editorDetail = authStatus.editorName ? editorsMap[authStatus.editorName] : null;
-          const inferredLeader = inferMemberLeader({
-            alignedGuides,
-            memberDocs,
-            editorDetail,
-            validLeaders
-          });
-
           const finalBorn = normalizedBorn || (parsedData.born && String(parsedData.born).trim() !== "null" ? String(parsedData.born).trim() : "");
           const noteStr = parsedData.note && String(parsedData.note).trim() !== "null" ? String(parsedData.note).trim() : "";
           const admissionData = {
@@ -1015,7 +1002,7 @@ exports.processLineEvent = onMessagePublished(
             tel: normalizedTel,
             phone: normalizedPhone,
             born: finalBorn,
-            leader: inferredLeader,
+            leader: "",
             note: noteStr,
             post: (noteStr && noteStr.includes("助教師")) ? "助教師" : ((noteStr && noteStr.includes("世話人")) ? "世話人" : ""),
             part: resolvedPart,
@@ -1086,7 +1073,7 @@ exports.processLineEvent = onMessagePublished(
               : "💬 請在 15 分鐘內 @Shumei Helper 並附上入信日期（例如：@Shumei Helper 2026-03-15 或 115/3/15），我會立即完成建檔；輸入「@Shumei Helper 取消」則放棄暫存。";
 
             const pendingMsg = appendModelTag(
-              `📄 已辨識為「入信願書」（入信者：**${parsedName}**），但願書上的「入信日期」空白或較模糊。\n\n⚠️ 因資料庫主鍵為入信日期，此筆資料已先為您**暫存 15 分鐘（尚未寫入名冊）**：\n🎂 出生日期：${finalBorn || "未註明"}\n🤝 介紹人：${alignedGuides.join("、") || "無"}\n🌾 世話人：${alignedSewajin || "無"}\n🚩 所屬組長：${inferredLeader || "未分組"}\n🏛️ 所屬部門：${resolvedPart}\n📞 電話：${normalizedPhone || normalizedTel || "未註明"}\n🏠 地址：${normalizedAdress || "未註明"}${alignNotice}\n\n${replyHint}`,
+              `📄 已辨識為「入信願書」（入信者：**${parsedName}**），但願書上的「入信日期」空白或較模糊。\n\n⚠️ 因資料庫主鍵為入信日期，此筆資料已先為您**暫存 15 分鐘（尚未寫入名冊）**：\n🎂 出生日期：${finalBorn || "未註明"}\n🤝 介紹人：${alignedGuides.join("、") || "無"}\n🌾 世話人：${alignedSewajin || "無"}\n🚩 所屬組別：未分組（待統一安排）\n🏛️ 所屬部門：${resolvedPart}\n📞 電話：${normalizedPhone || normalizedTel || "未註明"}\n🏠 地址：${normalizedAdress || "未註明"}${alignNotice}\n\n${replyHint}`,
               aiResponse.usedModel
             );
 
@@ -1179,7 +1166,7 @@ exports.processLineEvent = onMessagePublished(
           logger,
           messages: [{
             type: "text",
-            text: "🔒 設定／變更活動負責人僅限已認證之幹部操作。\n請先於 1 對 1 私聊中輸入：「幹部認證 [密碼] [您的姓名]」完成綁定。"
+            text: "🔒 設定／變更活動負責人僅限已認證之幹部操作。\n請先於 1 對 1 私聊中輸入：\n幹部認證 專屬密碼 您的姓名（不用加中括號）"
           }]
         });
         return;
@@ -1298,7 +1285,7 @@ exports.processLineEvent = onMessagePublished(
 
     if (isActivityCreateCmd && !isImage) {
       const authStatus = await checkEditorPermission(userId);
-      const isExplicitCreateCmd = /^(?:新增活動|發布活動|發佈活動|登錄活動|登記活動|建立活動|排入活動|活動登錄|活動登記|(?:\d{1,2}月(?:份)?)?(?:活動|行程|日程)(?:登錄|登記|排程|安排))/.test(userMessage.trim());
+      const isExplicitCreateCmd = /^(?:新增活動|增加活動|新增行程|增加行程|發布活動|發佈活動|登錄活動|登記活動|建立活動|排入活動|活動登錄|活動登記|(?:\d{1,2}月(?:份)?)?(?:活動|行程|日程)(?:登錄|登記|排程|安排))/.test(userMessage.trim());
       if (!authStatus.isEditor) {
         if (isExplicitCreateCmd) {
           await replyOrPushMessage(client, {
@@ -1308,7 +1295,7 @@ exports.processLineEvent = onMessagePublished(
             logger,
             messages: [{
               type: "text",
-              text: "🔒 發布／登錄活動日程僅限已認證之幹部操作。\n請先於 1 對 1 私聊中輸入：「幹部認證 [密碼] [您的姓名]」完成綁定後即可直接回覆登錄活動！"
+              text: "🔒 發布／登錄活動日程僅限已認證之幹部操作。\n請先於 1 對 1 私聊中輸入：\n幹部認證 專屬密碼 您的姓名（不用加中括號）"
             }]
           });
           return;
@@ -1429,7 +1416,7 @@ exports.processLineEvent = onMessagePublished(
     }
 
     // ==========================================
-    // 功能二：淨靈 / 施光 口語打卡與統計查詢 (不記錄施光時間)
+    // 功能二：淨靈口語打卡與統計查詢 (不記錄淨靈時間)
     // ==========================================
     if (isJyoreiKeyword) {
       const isJyoreiStats = /統計|幾次|總計|累積/.test(userMessage);
@@ -1489,17 +1476,17 @@ exports.processLineEvent = onMessagePublished(
 現在的台北時間是：${nowStr}
 目前發話者的名稱是：「${userName}」
 
-請分析使用者的訊息，判斷是否為「淨靈/施光打卡紀錄」。
-注意：本系統「不需要」且「不記錄」施光時間/分鐘數，只記錄人數與次數（人次）。
-使用者可能說：「今天施光2次信徒、1次未信徒」、「給小明淨靈」、「今天在家淨靈2次」。
+請分析使用者的訊息，判斷是否為「淨靈打卡紀錄」。
+注意：本系統「不需要」且「不記錄」淨靈時間/分鐘數，只記錄人數與次數（人次）。
+使用者可能說：「今天淨靈2次信徒、1次未信徒」、「給小明淨靈」、「今天在家淨靈2次」。
 如果使用者未特別指明信徒或未信徒，預設全數計為信徒人次 (believerCount)。
 
 請以 JSON 格式回傳：
-- isJyoreiLog (布林值：是否為淨靈/施光打卡紀錄，若否則設為 false)
+- isJyoreiLog (布林值：是否為淨靈打卡紀錄，若否則設為 false)
 - believerCount (整數：信徒人次，預設0)
 - nonBelieverCount (整數：未信徒人次，預設0)
 - totalCount (整數：總人次，必須大於0)
-- targetNames (字串陣列：施光對象名字，若無則為空陣列)
+- targetNames (字串陣列：淨靈對象名字，若無則為空陣列)
 - date (字串：日期 YYYY-MM-DD，若有相對時間如今天/昨天請推算)
 - reply (字串：若非打卡時的親切回應，否則 null)
 
@@ -1532,7 +1519,7 @@ exports.processLineEvent = onMessagePublished(
           });
 
           const targetsStr = (parsedData.targetNames && parsedData.targetNames.length > 0) ? parsedData.targetNames.join("、") : "未特別註明";
-          let replyText = `🙏 感謝您的誠心實踐！已成功記錄淨靈打卡！\n\n👤 實踐者：${userName}\n📅 日期：${logDate}\n✨ 本次施光：共 ${tCount} 人次\n   • 信徒：${bCount} 人次\n   • 未信徒：${nbCount} 人次\n🎯 施光對象：${targetsStr}\n\n🔗 查看全會即時打卡動態：\nhttps://shumei-2025.web.app/activities/jyorei.html`;
+          let replyText = `🙏 感謝您的誠心實踐！已成功記錄淨靈打卡！\n\n👤 實踐者：${userName}\n📅 日期：${logDate}\n✨ 本次淨靈：共 ${tCount} 人次\n   • 信徒：${bCount} 人次\n   • 未信徒：${nbCount} 人次\n🎯 淨靈對象：${targetsStr}\n\n🔗 查看全會即時打卡動態：\nhttps://shumei-2025.web.app/activities/jyorei.html`;
           replyText = appendModelTag(replyText, aiResponse.usedModel);
 
           await client.replyMessage({
@@ -1602,7 +1589,7 @@ exports.processLineEvent = onMessagePublished(
                 replyToken,
                 messages: [{
                   type: "text",
-                  text: "🔒 權限不足：成員電話與地址僅限「已認證幹部」查詢。\n\n若您是幹部，請先在 1 對 1 私聊輸入指令完成認證：\n幹部認證 [專屬密碼] [您的姓名]\n\n※ 認證密碼請洽青年部負責幹部。"
+                  text: "🔒 權限不足：成員電話與地址僅限「已認證幹部」查詢。\n\n若您是幹部，請先在 1 對 1 私聊輸入指令完成認證：\n幹部認證 專屬密碼 您的姓名（不用加中括號）\n\n※ 認證密碼請洽青年部負責幹部。"
                 }]
               });
               return;
@@ -1828,27 +1815,32 @@ exports.processLineEvent = onMessagePublished(
 
         const editorsData = editorsDoc && editorsDoc.exists ? editorsDoc.data() : {};
         const editorsMap = editorsData.editors || {};
-        const todayTaipei = getTaipeiDate();
+        const todayTaipei = todayTaipeiForRouting;
+        const isMonthMode = activityQueryIntent.mode === "month" && activityQueryIntent.targetYear && activityQueryIntent.targetMonth;
 
-        // 篩選從今天開始未來的活動 (包含今天)
-        const upcoming = [];
+        // 依月份查詢或篩選從今天開始未來的活動 (包含今天)
+        const matchedEvents = [];
         for (const item of eventsList) {
           const evt = item.data;
           const parsed = parseEventDateTime(evt);
           if (!parsed) continue;
           const diffDays = getDaysUntilEvent(parsed, todayTaipei);
-          if (diffDays >= 0) {
+          const include = isMonthMode
+            ? (parsed.y === activityQueryIntent.targetYear && parsed.m === activityQueryIntent.targetMonth)
+            : (diffDays >= 0);
+          if (include) {
             const leaders = extractResponsiblePersons(evt);
             const leaderStatuses = leaders.map(name => {
               const match = matchEditorLineUser(name, editorsMap, editorsData.lineUserIdToName);
               return match.isBound ? `✅ ${name} (已綁定 LINE)` : `⏳ ${name} (尚未綁定 LINE)`;
             });
 
-            upcoming.push({
+            matchedEvents.push({
               title: evt.title || "未命名活動",
               category: evt.category || "活動",
               location: evt.location || "神慈秀明會",
               displayDate: parsed.displayStr,
+              dayNum: parsed.d,
               diffDays,
               registeredCount: evt.registeredCount || 0,
               leadersStr: leaderStatuses.length > 0 ? leaderStatuses.join("、") : "⚠️ 尚未指定負責人"
@@ -1857,22 +1849,43 @@ exports.processLineEvent = onMessagePublished(
         }
 
         // 依日期先後排序
-        upcoming.sort((a, b) => a.diffDays - b.diffDays);
+        if (isMonthMode) {
+          matchedEvents.sort((a, b) => (a.dayNum - b.dayNum) || a.displayDate.localeCompare(b.displayDate));
+        } else {
+          matchedEvents.sort((a, b) => a.diffDays - b.diffDays);
+        }
 
-        if (upcoming.length === 0) {
-          await client.replyMessage({
+        if (matchedEvents.length === 0) {
+          const emptyText = isMonthMode
+            ? `📅【秀明 ${activityQueryIntent.targetYear}年${activityQueryIntent.targetMonth}月 活動日程】\n\n${activityQueryIntent.targetMonth}月目前尚無公開活動排程。\n可至活動系統發布新活動並指定負責人：\nhttps://shumei-2025.web.app/activities/events.html`
+            : `📅【秀明近期活動日程】\n\n目前系統中尚無近期公開活動排程。\n可至活動系統發布新活動並指定負責人：\nhttps://shumei-2025.web.app/activities/events.html`;
+          await replyOrPushMessage(client, {
             replyToken,
-            messages: [{
-              type: "text",
-              text: `📅【秀明近期活動日程】\n\n目前系統中尚無近期公開活動排程。\n可至活動系統發布新活動並指定負責人：\nhttps://shumei-2025.web.app/activities/events.html`
-            }]
+            userId,
+            isPrivateChat,
+            logger,
+            messages: [{ type: "text", text: emptyText }]
           });
           return;
         }
 
-        let replyLines = `📅【秀明近期活動與負責人日程表】\n\n`;
-        upcoming.slice(0, 8).forEach((act, idx) => {
-          let timingTag = act.diffDays === 0 ? "🔥【今天】" : (act.diffDays === 1 ? "⚡【明天】" : (act.diffDays === 2 ? "⏳【後天】" : `(${act.diffDays}天後)`));
+        let replyLines = isMonthMode
+          ? `📅【秀明 ${activityQueryIntent.targetYear}年${activityQueryIntent.targetMonth}月 活動與負責人日程表】\n\n`
+          : `📅【秀明近期活動與負責人日程表】\n\n`;
+        const displayList = isMonthMode ? matchedEvents : matchedEvents.slice(0, 8);
+        displayList.forEach((act, idx) => {
+          let timingTag;
+          if (act.diffDays < 0) {
+            timingTag = "(已結束)";
+          } else if (act.diffDays === 0) {
+            timingTag = "🔥【今天】";
+          } else if (act.diffDays === 1) {
+            timingTag = "⚡【明天】";
+          } else if (act.diffDays === 2) {
+            timingTag = "⏳【後天】";
+          } else {
+            timingTag = `(${act.diffDays}天後)`;
+          }
           replyLines += `${idx + 1}. ${act.title} ${timingTag}\n`;
           replyLines += `   📅 時間：${act.displayDate}\n`;
           replyLines += `   📍 地點：${act.location}\n`;
@@ -1882,12 +1895,12 @@ exports.processLineEvent = onMessagePublished(
 
         replyLines += `🔗 查看完整活動清單或發布新活動：\nhttps://shumei-2025.web.app/activities/events.html`;
 
-        await client.replyMessage({
+        await replyOrPushMessage(client, {
           replyToken,
-          messages: [{
-            type: "text",
-            text: replyLines.trim()
-          }]
+          userId,
+          isPrivateChat,
+          logger,
+          messages: [{ type: "text", text: replyLines.trim() }]
         });
         return;
       } catch (err) {
@@ -2028,7 +2041,7 @@ exports.processLineEvent = onMessagePublished(
         if (parsedData.reply && (isPrivateChat || isTagged)) {
           replyText = parsedData.reply;
         } else if (isPrivateChat || isTagged) {
-          replyText = "您好！我是秀明青年小助理～\n您可以透過我完成以下功能：\n1. 📅 查詢「近期活動」與「活動負責人」\n2. 📷 拍照上傳「入信願書」自動建檔\n3. 🙏 傳送「今天施光2次信徒」登記淨靈人次或「淨靈統計」\n4. 🌿 詢問成員靈線、介紹人或私訊查詢電話地址\n5. 🍑 紀錄座談會或查詢「本月座談會」！\n\n💡 若您希望小助理增加新功能，歡迎隨時回覆「建議：想要新增...」，小助理會為您記錄並列入升級評估清單喔！";
+          replyText = "您好！我是秀明青年小助理～\n您可以透過我完成以下功能：\n1. 📅 查詢「近期活動」與「活動負責人」\n2. 📷 拍照上傳「入信願書」自動建檔\n3. 🙏 傳送「今天淨靈2次信徒」登記淨靈人次或「淨靈統計」\n4. 🌿 詢問成員靈線、介紹人或私訊查詢電話地址\n5. 🍑 紀錄座談會或查詢「本月座談會」！\n\n💡 若您希望小助理增加新功能，歡迎隨時回覆「建議：想要新增...」，小助理會為您記錄並列入升級評估清單喔！";
         }
       }
 
@@ -2138,6 +2151,36 @@ exports.testActivityNotifications = onRequest(
     secrets: [lineChannelSecret, lineChannelAccessToken]
   },
   async (req, res) => {
+    // 身分驗證：僅允許具備 editable 權限之幹部或已驗證管理員呼叫
+    const authHeader = req.headers.authorization || "";
+    const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    if (!idToken) {
+      res.status(401).json({ success: false, error: "Unauthorized: missing Bearer token" });
+      return;
+    }
+
+    let decoded = null;
+    try {
+      decoded = await admin.auth().verifyIdToken(idToken);
+    } catch (authErr) {
+      logger.warn("testActivityNotifications rejected invalid token:", authErr.message || authErr);
+      res.status(401).json({ success: false, error: "Unauthorized: invalid token" });
+      return;
+    }
+
+    const adminsDoc = await db.collection("info").doc("admins").get().catch(() => null);
+    const adminsEmails = (adminsDoc && adminsDoc.exists && Array.isArray(adminsDoc.data().emails))
+      ? adminsDoc.data().emails.map((e) => normalizeEmail(e)).filter(Boolean)
+      : [];
+    const emailLower = decoded.email ? normalizeEmail(decoded.email) : "";
+    const isAuthorized = (decoded.cadre === true && decoded.canEdit === true)
+      || (emailLower && decoded.email_verified === true && adminsEmails.includes(emailLower));
+
+    if (!isAuthorized) {
+      res.status(403).json({ success: false, error: "Forbidden: requires authorized editable admin" });
+      return;
+    }
+
     // 支援 GET 與 POST 參數
     const params = req.method === "POST" ? req.body : req.query;
     const type = params.type || "all";

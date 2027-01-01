@@ -443,7 +443,10 @@ async function runAllTests() {
     const mockAuth = {
       async verifyIdToken(tok) {
         if (tok === "valid-id-token") {
-          return { uid: "uid_123", email: "cadre@example.com", name: "蔡松恩" };
+          return { uid: "uid_123", email: "cadre@example.com", email_verified: true, name: "蔡松恩" };
+        }
+        if (tok === "unverified-email-token") {
+          return { uid: "uid_unverified", email: "unverified@example.com", email_verified: false, name: "未驗證幹部" };
         }
         throw new Error("Token expired");
       },
@@ -462,6 +465,16 @@ async function runAllTests() {
       logger: createMockLogger(),
       rateLimiter: createAuthRateLimiter()
     });
+    const rUnverified = createMockRes();
+    await hMissing({
+      method: "POST",
+      headers: { authorization: "Bearer unverified-email-token" },
+      body: { password: realPass, name: "未驗證幹部" },
+      ip: "10.2.0.1"
+    }, rUnverified);
+    assert.strictEqual(rUnverified.result.statusCode, 403);
+    assert.strictEqual(rUnverified.result.body.code, "EMAIL_NOT_VERIFIED");
+    assert.strictEqual(claimsSet.length, 0);
     const r503 = createMockRes();
     await hMissing({
       method: "POST",
@@ -623,7 +636,7 @@ async function runAllTests() {
       ),
       auth: () => ({
         async verifyIdToken() {
-          return { uid: "uid_proof", email: "proof@example.com", name: "測試幹部" };
+          return { uid: "uid_proof", email: "proof@example.com", email_verified: true, name: "測試幹部" };
         },
         async createCustomToken(uid, claims) {
           mintedTokens.push({ uid, claims });

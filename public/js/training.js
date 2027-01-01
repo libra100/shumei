@@ -834,7 +834,7 @@ function toggleVisitStatus(index) {
   if (item.status === 'pending') {
     item.status = 'ongoing';
   } else if (item.status === 'ongoing') {
-    const count = prompt(`請輸入拜訪「${item.name}」期間施光之淨靈人次：`, '2');
+    const count = prompt(`請輸入拜訪「${item.name}」期間之淨靈人次：`, '2');
     item.jyoreiCount = parseInt(count) || 0;
     item.status = 'completed';
     alert(`🎉 恭喜完成拜訪！已記錄 ${item.jyoreiCount} 人次淨靈。`);

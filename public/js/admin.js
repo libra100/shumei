@@ -48,17 +48,28 @@ auth.onAuthStateChanged(async (user) => {
                        localStorage.getItem('SHUMEI_USER_ROLE') === 'leader';
 
   if (user.isAnonymous || (!user.email && (user.uid || '').startsWith('cadre_pwd_'))) {
-    if (!isLeaderFlag) {
-      window.location.replace('/member/index.html');
+    const tokenRes = await user.getIdTokenResult(true).catch(() => ({ claims: {} }));
+    const claims = (tokenRes && tokenRes.claims) || {};
+    if (!isLeaderFlag || claims.cadre !== true) {
+      sessionStorage.removeItem('SHUMEI_LEADER_AUTH');
+      sessionStorage.removeItem('SHUMEI_CAN_EDIT');
+      sessionStorage.removeItem('SHUMEI_CADRE_NAME');
+      localStorage.removeItem('SHUMEI_LEADER_AUTH');
+      localStorage.removeItem('SHUMEI_USER_ROLE');
+      localStorage.removeItem('SHUMEI_CAN_EDIT');
+      localStorage.removeItem('SHUMEI_CADRE_NAME');
+      if (memberUnsubscribe) {
+        memberUnsubscribe();
+        memberUnsubscribe = null;
+      }
+      await auth.signOut().catch(() => {});
+      window.location.replace('/index.html?reauth=cadre');
       return;
     }
     let claimCanEdit = sessionStorage.getItem('SHUMEI_CAN_EDIT') !== 'false' && localStorage.getItem('SHUMEI_CAN_EDIT') !== 'false';
-    try {
-      const tokenRes = await user.getIdTokenResult();
-      if (tokenRes && tokenRes.claims && typeof tokenRes.claims.canEdit === 'boolean') {
-        claimCanEdit = tokenRes.claims.canEdit;
-      }
-    } catch (_) {}
+    if (typeof claims.canEdit === 'boolean') {
+      claimCanEdit = claims.canEdit;
+    }
     applyAdminEditPermissions(claimCanEdit);
     console.log("幹部(密碼/匿名)登入 UID:", user.uid, "canEdit:", canEditMode);
     initData();
@@ -124,12 +135,203 @@ function signOut() {
   localStorage.removeItem('SHUMEI_USER_ROLE');
   localStorage.removeItem('SHUMEI_CAN_EDIT');
   localStorage.removeItem('SHUMEI_CADRE_NAME');
+  if (memberUnsubscribe) {
+    memberUnsubscribe();
+    memberUnsubscribe = null;
+  }
   auth.signOut().then(() => {
     window.location.href = '/index.html';
   });
 }
 
 let isAbleInitialized = false;
+let memberUnsubscribe = null;
+let isInitialMemberLoad = true;
+let currentFilterValue = '青年部';
+let filterDropdownsInitialized = false;
+const recentlyAddedMemberIds = new Set();
+
+function escapeAdminHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function showNewMemberToast(addedMembers) {
+  if (!Array.isArray(addedMembers) || addedMembers.length === 0) return;
+  const container = document.getElementById('member-toast-container');
+  if (!container) return;
+
+  const toast = document.createElement('div');
+  toast.className = 'member-live-toast';
+
+  const titleText = addedMembers.length === 1
+    ? '✨ 新增成員資料'
+    : `✨ 新增 ${addedMembers.length} 筆成員資料`;
+
+  const itemsHtml = addedMembers.slice(0, 5).map((m) => {
+    const safeName = escapeAdminHtml(m.name || '未命名');
+    const safeDate = escapeAdminHtml(m.joinDate || '');
+    const safeId = escapeAdminHtml(m.id || '');
+    const groupTag = m.leader ? escapeAdminHtml(m.leader + '組') : '未分組';
+    const editBtnHtml = canEditMode
+      ? `<button type="button" class="btn btn-sm py-0 px-2 ms-1" style="font-size: 11px; border-radius: 999px; background: rgba(0, 243, 255, 0.16); color: #00F3FF; border: 1px solid rgba(0, 243, 255, 0.45);" data-focus-id="${safeId}" data-open-edit="true">安排組別</button>`
+      : '';
+    return `
+      <div class="d-flex align-items-center justify-content-between gap-2 mt-2 pt-2" style="border-top: 1px solid rgba(148,163,184,0.2);">
+        <div>
+          <div class="fw-bold" style="font-size: 14px;">${safeName} <span class="badge bg-secondary bg-opacity-50 fw-normal ms-1" style="font-size: 10px;">${groupTag}</span></div>
+          <div style="font-size: 12px; opacity: 0.82;">📅 入信日期：${safeDate}</div>
+        </div>
+        <div class="d-flex align-items-center flex-shrink-0">
+          <button type="button" class="btn btn-sm btn-outline-light py-0 px-2" style="font-size: 11px; border-radius: 999px;" data-focus-id="${safeId}" data-open-edit="false">查看</button>
+          ${editBtnHtml}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const extraHtml = addedMembers.length > 5
+    ? `<div class="small mt-2" style="opacity: 0.75;">...以及其他 ${addedMembers.length - 5} 筆新增資料</div>`
+    : '';
+
+  toast.innerHTML = `
+    <div class="d-flex align-items-center justify-content-between gap-2">
+      <div class="fw-bold" style="font-size: 13px; letter-spacing: 0.02em;">${titleText}（名單已即時更新）</div>
+      <button type="button" class="btn-close btn-close-white" style="font-size: 10px;" aria-label="關閉"></button>
+    </div>
+    ${itemsHtml}
+    ${extraHtml}
+  `;
+
+  toast.querySelectorAll('[data-focus-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      focusNewMember(btn.dataset.focusId, btn.dataset.openEdit === 'true');
+    });
+  });
+
+  const closeBtn = toast.querySelector('.btn-close');
+  if (closeBtn) {
+    closeBtn.addEventListener('click', () => toast.remove());
+  }
+
+  container.prepend(toast);
+
+  // 15 秒後自動淡出移除
+  setTimeout(() => {
+    if (toast.isConnected) {
+      toast.style.transition = 'opacity 0.35s ease, transform 0.35s ease';
+      toast.style.opacity = '0';
+      toast.style.transform = 'translateY(-8px)';
+      setTimeout(() => toast.remove(), 360);
+    }
+  }, 15000);
+}
+
+function focusNewMember(docId, openEditModal) {
+  if (!data || !docId) return;
+  const matchedDoc = data.docs ? data.docs.find(d => d.id === docId) : null;
+  const memberName = matchedDoc ? (matchedDoc.data()?.name || '') : '';
+  const searchInput = document.getElementById('search-input');
+
+  // 若目前篩選看不到這筆資料，改以姓名搜尋立即定位顯示
+  const existingRow = document.getElementById('row-' + docId);
+  const existingCard = document.getElementById('card-' + docId);
+  if (!existingRow && !existingCard && memberName && searchInput) {
+    searchInput.value = memberName;
+    executeSearch(memberName);
+  }
+
+  const targetEl = document.getElementById('row-' + docId) || document.getElementById('card-' + docId);
+  if (targetEl) {
+    targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    targetEl.classList.remove('new-member-highlight');
+    void targetEl.offsetWidth;
+    targetEl.classList.add('new-member-highlight');
+  }
+
+  if (openEditModal && canEditMode) {
+    set(docId);
+    const setModalEl = document.getElementById('setModal');
+    if (setModalEl && typeof bootstrap !== 'undefined') {
+      const modalInstance = bootstrap.Modal.getInstance(setModalEl) || new bootstrap.Modal(setModalEl);
+      modalInstance.show();
+    }
+  }
+}
+
+function renderCurrentMemberView() {
+  if (!data || !isAbleInitialized) return;
+  const searchInput = document.getElementById('search-input');
+  const q = searchInput ? searchInput.value.trim() : '';
+  if (q.length > 0) {
+    executeSearch(q);
+  } else {
+    renderFilteredMembers(currentFilterValue);
+  }
+}
+
+function startMemberRealtimeListener() {
+  if (memberUnsubscribe) {
+    memberUnsubscribe();
+    memberUnsubscribe = null;
+  }
+  isInitialMemberLoad = true;
+  memberUnsubscribe = db.collection('member').onSnapshot(
+    (querySnapshot) => {
+      data = querySnapshot;
+      const liveBadge = document.getElementById('live-sync-badge');
+      if (liveBadge) liveBadge.classList.remove('d-none');
+
+      if (isInitialMemberLoad) {
+        isInitialMemberLoad = false;
+        const urlParams = new URLSearchParams(window.location.search);
+        const qParam = urlParams.get('q') || urlParams.get('search');
+        if (qParam && qParam.trim()) {
+          applyInitialUrlSearchIfReady();
+        } else if (isAbleInitialized) {
+          renderCurrentMemberView();
+        }
+        return;
+      }
+
+      // 即時監聽：偵測新增成員資料
+      const addedMembers = [];
+      let hasAnyChange = false;
+      querySnapshot.docChanges().forEach((change) => {
+        hasAnyChange = true;
+        if (change.type === 'added') {
+          const d = change.doc.data() || {};
+          addedMembers.push({
+            id: change.doc.id,
+            name: d.name || '未命名',
+            joinDate: change.doc.id.split('A')[0],
+            part: d.part || '青年部',
+            leader: d.leader || ''
+          });
+          recentlyAddedMemberIds.add(change.doc.id);
+        }
+      });
+
+      if (hasAnyChange && isAbleInitialized) {
+        renderCurrentMemberView();
+      }
+      if (addedMembers.length > 0 && isAbleInitialized) {
+        showNewMemberToast(addedMembers);
+        setTimeout(() => {
+          addedMembers.forEach(m => recentlyAddedMemberIds.delete(m.id));
+        }, 4000);
+      }
+    },
+    (err) => {
+      console.error('成員即時監聽發生錯誤:', err);
+    }
+  );
+}
+
 function applyInitialUrlSearchIfReady() {
   if (!data || !isAbleInitialized) return;
   const urlParams = new URLSearchParams(window.location.search);
@@ -144,68 +346,16 @@ function applyInitialUrlSearchIfReady() {
 }
 
 function initData() {
-  db.collection('member')
-    .get()
-    .then((querySnapshot) => {
-      data = querySnapshot;
-      applyInitialUrlSearchIfReady();
-    });
-
-  db.collection('info')
-    .doc('set')
-    .get()
-    .then((doc) => {
-      pass = doc.exists ? doc.data().pass : '';
-      const user = auth.currentUser;
-      const isLeaderAuth = sessionStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' || 
-                           localStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' || 
-                           localStorage.getItem('SHUMEI_USER_ROLE') === 'leader';
-
-      // 若在登入頁或白名單已完成幹部驗證，自動啟用檢視/編輯權限
-      if (isLeaderAuth) {
-        able();
-        return;
-      }
-
-      if (user && user.email) {
-        const userRef = db.collection('allowed_users').doc(user.email);
-        userRef.get().then((uDoc) => {
-          if (uDoc.exists && uDoc.data().allowDirectLogin === true) {
-            able();
-          } else {
-            login();
-          }
-        }).catch(() => {
-          login();
-        });
-      } else {
-        login();
-      }
-    }).catch(() => {
-      if (sessionStorage.getItem('SHUMEI_LEADER_AUTH') === 'true' || localStorage.getItem('SHUMEI_LEADER_AUTH') === 'true') {
-        able();
-      } else {
-        login();
-      }
-    });
+  startMemberRealtimeListener();
+  able();
 }
 
 function login() {
-  document.getElementById('queryPasswordModal').style.display = 'flex';
+  window.location.replace('/index.html?reauth=cadre');
 }
 
 function submitQueryPassword() {
-  const entered = document.getElementById('queryPasswordInput').value;
-  if (entered === String(pass)) {
-    sessionStorage.setItem('SHUMEI_LEADER_AUTH', 'true');
-    localStorage.setItem('SHUMEI_LEADER_AUTH', 'true');
-    localStorage.setItem('SHUMEI_USER_ROLE', 'leader');
-    document.getElementById('queryPasswordModal').style.display = 'none';
-    able();
-  } else {
-    alert('密碼錯誤，請重新輸入');
-    document.getElementById('queryPasswordInput').value = '';
-  }
+  window.location.replace('/index.html?reauth=cadre');
 }
 
 function getCurrentEditorLabel() {
@@ -240,16 +390,11 @@ function syncEditorsRegistry() {
 
 function able() {
   isAbleInitialized = true;
+  initFilterDropdowns();
   const urlParams = new URLSearchParams(window.location.search);
   const qParam = urlParams.get('q') || urlParams.get('search');
 
-  if (qParam && qParam.trim() && data) {
-    // 若 URL 帶搜尋關鍵字且名冊已就緒，初始化選單並直接搜尋
-    const list_lead = document.getElementById('leader');
-    if (list_lead) {
-      list_lead.innerHTML = '<option></option><option>大學生</option><option>青年部</option><option>男子部</option>';
-      get_lead(list_lead);
-    }
+  if (qParam && qParam.trim()) {
     applyInitialUrlSearchIfReady();
   } else {
     getDate('青年部');
@@ -300,15 +445,21 @@ async function syncPublicMemberDirectoryFromClient() {
 }
 
 function get_lead(ele) {
+  if (!ele) return;
   db.collection('info')
     .doc('youth')
     .get()
     .then((doc) => {
-      leader = doc.data().leader;
-      leader.map((opt) => {
-        var child = document.createElement('option');
-        child.innerText = opt;
-        ele.appendChild(child);
+      leader = (doc.exists && Array.isArray(doc.data().leader)) ? doc.data().leader : [];
+      const existingValues = new Set(Array.from(ele.options).map(o => o.value));
+      leader.forEach((opt) => {
+        if (!existingValues.has(opt)) {
+          var child = document.createElement('option');
+          child.value = opt;
+          child.innerText = opt;
+          ele.appendChild(child);
+          existingValues.add(opt);
+        }
       });
     })
     .catch((err) => {
@@ -317,15 +468,21 @@ function get_lead(ele) {
 }
 
 function get_part(ele) {
+  if (!ele) return;
   db.collection('info')
     .doc('org')
     .get()
     .then((doc) => {
-      part = doc.data().part;
-      part.map((opt) => {
-        var child = document.createElement('option');
-        child.innerText = opt;
-        ele.appendChild(child);
+      part = (doc.exists && Array.isArray(doc.data().part)) ? doc.data().part : [];
+      const existingValues = new Set(Array.from(ele.options).map(o => o.value));
+      part.forEach((opt) => {
+        if (!existingValues.has(opt)) {
+          var child = document.createElement('option');
+          child.value = opt;
+          child.innerText = opt;
+          ele.appendChild(child);
+          existingValues.add(opt);
+        }
       });
     })
     .catch((err) => {
@@ -484,23 +641,42 @@ function fetchGanttSchedule() {
 // Call eagerly
 fetchGanttSchedule();
 
-async function getDate(s) {
+function initFilterDropdowns() {
+  if (filterDropdownsInitialized) return;
+  filterDropdownsInitialized = true;
+
   var list_lead = document.getElementById('leader');
   var set_lead = document.getElementById('set_lead');
   var list_part = document.getElementById('list_part');
   var leader_add = document.getElementById('leader_add');
 
-  list_lead.innerHTML = '<option></option><option>大學生</option><option>青年部</option><option>男子部</option>';
-  set_lead.innerHTML = '<option></option>';
-  list_part.innerHTML = '<option></option>';
+  if (list_lead) {
+    list_lead.innerHTML = '<option value="">全部名單</option><option value="未分組">未分組</option><option value="青年部">青年部</option><option value="大學生">大學生</option><option value="男子部">男子部</option><option value="婦女部">婦女部</option>';
+    list_lead.value = currentFilterValue;
+    get_lead(list_lead);
+  }
+  if (set_lead) {
+    set_lead.innerHTML = '<option value="">未分組</option>';
+    get_lead(set_lead);
+  }
+  if (list_part) {
+    list_part.innerHTML = '<option value="青年部">青年部</option><option value="大學生">大學生</option><option value="男子部">男子部</option><option value="婦女部">婦女部</option>';
+    get_part(list_part);
+  }
   if (leader_add) {
-    leader_add.innerHTML = '<option></option>';
+    leader_add.innerHTML = '<option value="">未分組</option>';
     get_lead(leader_add);
   }
+}
 
-  get_lead(list_lead);
-  get_lead(set_lead);
-  get_part(list_part);
+async function renderFilteredMembers(s) {
+  const filterVal = (s === undefined || s === null) ? '' : String(s);
+  currentFilterValue = filterVal;
+
+  const list_lead = document.getElementById('leader');
+  if (list_lead && list_lead.value !== filterVal) {
+    list_lead.value = filterVal;
+  }
 
   table.innerHTML = '';
   const cardList = document.getElementById('card-list');
@@ -508,139 +684,159 @@ async function getDate(s) {
 
   await fetchGanttSchedule();
 
-  if (s.length == 3) {
-    if (s == '青年部') {
-      db.collection('member')
-        .where('part', 'in', ['青年部', '大學生'])
-        .get()
-        .then((querySnapshot) => {
-          querySnapshot.forEach((doc) => {
-            list(doc);
-            document.getElementById('leader').value = s;
-          });
-        })
-        .catch((err) => console.log('Error getting documents: ', err));
+  if (!data) return;
+
+  data.forEach((doc) => {
+    const d = doc.data() || {};
+    let match = false;
+    if (filterVal === '') {
+      match = true;
+    } else if (filterVal === '未分組') {
+      match = !d.leader || String(d.leader).trim() === '';
+    } else if (filterVal === '青年部') {
+      match = d.part === '青年部' || d.part === '大學生';
+    } else if (['大學生', '男子部', '婦女部'].includes(filterVal)) {
+      match = d.part === filterVal;
     } else {
-      db.collection('member')
-        .where('part', '==', s)
-        .get()
-        .then((querySnapshot) => {
-          querySnapshot.forEach((doc) => {
-            list(doc);
-            document.getElementById('leader').value = s;
-          });
-        })
-        .catch((err) => console.log('Error getting documents: ', err));
+      match = d.leader === filterVal;
     }
-  } else if (s.length == 2) {
-    db.collection('member')
-      .where('leader', '==', s)
-      .get()
-      .then((querySnapshot) => {
-        querySnapshot.forEach((doc) => {
-          list(doc);
-          document.getElementById('leader').value = s;
-        });
-      })
-      .catch((err) => console.log('Error getting documents: ', err));
-  } else {
-    db.collection('member')
-      .get()
-      .then((querySnapshot) => {
-        querySnapshot.forEach((doc) => {
-          list(doc);
-        });
-      })
-      .catch((err) => console.log('Error getting documents: ', err));
-  }
+
+    if (match) {
+      list(doc);
+    }
+  });
+}
+
+async function getDate(s) {
+  initFilterDropdowns();
+  await renderFilteredMembers(s);
 }
 
 function list(doc) {
   const d = doc.data();
-  var connt = d.connect ? '可' : '否';
-  const bornStr = d.born || '';
-  let yearsold = bornStr.length >= 4 ? day.getFullYear() - Number.parseInt(bornStr.slice(0, 4)) : 0;
-  const guide0 = (d.guide && d.guide.length > 0) ? d.guide[0] : '';
-  const guide1 = (d.guide && d.guide.length > 1) ? d.guide[1] : '';
+  const docId = String(doc.id || '');
+  const rawJoinDate = docId.split('A')[0];
+  const rawAdress = String(d.adress || '');
+  const connt = d.connect ? '可' : '否';
+  const bornStr = String(d.born || '');
+  const yearsold = bornStr.length >= 4 ? day.getFullYear() - Number.parseInt(bornStr.slice(0, 4)) : 0;
+  const guide0 = (d.guide && d.guide.length > 0) ? String(d.guide[0] || '') : '';
+  const guide1 = (d.guide && d.guide.length > 1) ? String(d.guide[1] || '') : '';
+
+  const safeJoinDate = escapeAdminHtml(rawJoinDate);
+  const safeName = escapeAdminHtml(d.name || '');
+  const safeGuide0 = escapeAdminHtml(guide0);
+  const safeGuide1 = escapeAdminHtml(guide1);
+  const safeGuidesJoined = escapeAdminHtml([guide0, guide1].filter(Boolean).join(', ') || '無');
+  const safeSewajin = escapeAdminHtml(d.sewajin || '');
+  const safeSewajinOrNone = escapeAdminHtml(d.sewajin || '無');
+  const safeAdress = escapeAdminHtml(rawAdress);
+  const safeAdressOrNone = escapeAdminHtml(rawAdress || '無');
+  const safeTel = escapeAdminHtml(d.tel || '');
+  const safePhone = escapeAdminHtml(d.phone || '');
+  const safeBornStr = escapeAdminHtml(bornStr);
+  const safeLeader = escapeAdminHtml(d.leader || '');
+  const safeLeaderOrUnassigned = escapeAdminHtml(d.leader || '未分組');
+  const safeNote = escapeAdminHtml(d.note || '');
+  const safeAgeColor = yearsold > 35 ? '#FFA100' : (yearsold < 18 ? '#00F3FF' : 'inherit');
 
   // Get GanttCraft schedule status for this member
-  const sched = ganttScheduleMap[doc.id] || 
-                ganttScheduleMap[doc.id.split('A')[0]] || 
-                ganttScheduleMap[d.name] || 
+  const sched = ganttScheduleMap[docId] ||
+                ganttScheduleMap[rawJoinDate] ||
+                ganttScheduleMap[d.name] ||
                 { study: false, bag: false, studyDate: '', bagDate: '' };
+  const safeStudyDate = escapeAdminHtml(sched.studyDate || '');
+  const safeBagDate = escapeAdminHtml(sched.bagDate || '');
 
   const studyPill = sched.study
-    ? `<span class="schedule-pill study-active" title="本月已排程上秀勉 (${sched.studyDate})">✓ 秀勉</span>`
+    ? `<span class="schedule-pill study-active" title="本月已排程上秀勉 (${safeStudyDate})">✓ 秀勉</span>`
     : `<span class="schedule-pill study-inactive" title="本月尚未排程上秀勉">— 秀勉</span>`;
 
   const bagPill = sched.bag
-    ? `<span class="schedule-pill bag-active" title="本月已排程換神光袋 (${sched.bagDate})">✓ 神光袋</span>`
+    ? `<span class="schedule-pill bag-active" title="本月已排程換神光袋 (${safeBagDate})">✓ 神光袋</span>`
     : `<span class="schedule-pill bag-inactive" title="本月尚未排程換神光袋">— 神光袋</span>`;
 
   // 1. Table Row (Desktop)
   var tr = document.createElement('tr');
+  tr.id = 'row-' + docId;
   tr.classList.add('stagger-item');
+  if (recentlyAddedMemberIds.has(docId)) {
+    tr.classList.add('new-member-highlight');
+  }
   const delay = Math.min(table.children.length * 50, 1000);
   tr.style.animationDelay = delay + 'ms';
 
   const rowHtml = `
-    <th><span class="glow-badge" style="background: rgba(255,255,255,0.1); border:none;">${doc.id.split('A')[0]}</span></th>
+    <th><span class="glow-badge" style="background: rgba(255,255,255,0.1); border:none;">${safeJoinDate}</span></th>
     <td style="font-weight: 600; color: var(--primary-color); white-space: nowrap;">
-      ${d.name || ''}
+      ${safeName}
       <span class="d-inline-flex gap-1 ms-1 align-middle">
         ${studyPill}
         ${bagPill}
       </span>
     </td>
-    <td>${guide0}</td>
-    <td>${guide1}</td>
-    <td>${d.sewajin || ''}</td>
-    <td onclick="openGoogleMaps('${d.adress || ''}')" style="cursor: pointer; color: #00F3FF; text-decoration: underline;">
-      ${d.adress || ''}
+    <td>${safeGuide0}</td>
+    <td>${safeGuide1}</td>
+    <td>${safeSewajin}</td>
+    <td class="js-open-map" style="cursor: pointer; color: #00F3FF; text-decoration: underline;">
+      ${safeAdress}
     </td>
-    <td>${d.tel || ''}</td>
-    <td>${d.phone || ''}</td>
-    <td style="color: ${yearsold > 35 ? '#FFA100' : (yearsold < 18 ? '#00F3FF' : 'inherit')};">
-      <span class="age-tooltip-container" data-age="${yearsold}歲">${bornStr}</span>
+    <td>${safeTel}</td>
+    <td>${safePhone}</td>
+    <td style="color: ${safeAgeColor};">
+      <span class="age-tooltip-container" data-age="${yearsold}歲">${safeBornStr}</span>
     </td>
-    <td><span class="glow-badge" style="background: rgba(255,255,255,0.1);">${d.leader || ''}</span></td>
-    <td>${d.note || ''}</td>
+    <td><span class="glow-badge" style="background: rgba(255,255,255,0.1);">${safeLeader}</span></td>
+    <td>${safeNote}</td>
     <td><span class="glow-badge ${d.connect ? 'primary' : ''}">${connt}</span></td>
     ${canEditMode ? `<td>
-      <button type="button" class="btn btn-sm btn-outline-primary interactive" style="border-color: var(--primary-color); color: var(--primary-color);" onclick="set('${doc.id}')" data-bs-toggle="modal" data-bs-target="#setModal">修改</button>
+      <button type="button" class="btn btn-sm btn-outline-primary interactive js-edit-member" style="border-color: var(--primary-color); color: var(--primary-color);" data-bs-toggle="modal" data-bs-target="#setModal">修改</button>
     </td>` : ''}
   `;
   tr.innerHTML = rowHtml;
+  const rowMapCell = tr.querySelector('.js-open-map');
+  if (rowMapCell) {
+    rowMapCell.addEventListener('click', () => openGoogleMaps(rawAdress));
+  }
+  const rowEditBtn = tr.querySelector('.js-edit-member');
+  if (rowEditBtn) {
+    rowEditBtn.addEventListener('click', () => set(docId));
+  }
   table.appendChild(tr);
 
   // 2. Card View (Mobile Compact Collapsible)
   const cardList = document.getElementById('card-list');
   if (cardList) {
     var card = document.createElement('div');
-    card.id = 'card-' + doc.id;
+    card.id = 'card-' + docId;
     card.classList.add('member-card-compact', 'stagger-item');
+    if (recentlyAddedMemberIds.has(docId)) {
+      card.classList.add('new-member-highlight');
+    }
     const cardDelay = Math.min(cardList.children.length * 20, 500);
     card.style.animationDelay = cardDelay + 'ms';
-    card.setAttribute('onclick', `toggleCard('${doc.id}')`);
+    card.addEventListener('click', () => toggleCard(docId));
 
-    const phoneNum = d.phone || d.tel || '';
-    const phoneBtn = phoneNum ? `
-      <a href="tel:${phoneNum}" class="quick-icon-btn phone-btn" title="撥打電話：${phoneNum}">
+    const rawPhoneNum = String(d.phone || d.tel || '');
+    const safePhoneDisplay = escapeAdminHtml(rawPhoneNum);
+    const safePhoneHref = escapeAdminHtml(rawPhoneNum.replace(/[^\d+\-()*#]/g, ''));
+    const phoneBtn = safePhoneHref ? `
+      <a href="tel:${safePhoneHref}" class="quick-icon-btn phone-btn" title="撥打電話：${safePhoneDisplay}">
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6.62 10.79a15.05 15.05 0 006.59 6.59l2.2-2.2a1 1 0 011.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 011 1V20a1 1 0 01-1 1A17 17 0 013 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.24.2 2.45.57 3.57a1 1 0 01-.25 1.02l-2.2 2.2z"/></svg>
       </a>
     ` : '';
-    const mapBtn = d.adress ? `
-      <button type="button" class="quick-icon-btn map-btn" onclick="openGoogleMaps('${d.adress || ''}')" title="導航至：${d.adress}">
+    const mapBtn = rawAdress ? `
+      <button type="button" class="quick-icon-btn map-btn js-open-map" title="導航至：${safeAdress}">
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 110-5 2.5 2.5 0 010 5z"/></svg>
       </button>
     ` : '';
     const editBtn = canEditMode ? `
-      <button type="button" class="quick-icon-btn edit-btn" onclick="set('${doc.id}')" data-bs-toggle="modal" data-bs-target="#setModal" title="編輯成員資料">
+      <button type="button" class="quick-icon-btn edit-btn js-edit-member" data-bs-toggle="modal" data-bs-target="#setModal" title="編輯成員資料">
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 000-1.41l-2.34-2.34a1 1 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
       </button>
     ` : '';
     const chevronBtn = `
-      <button type="button" class="quick-icon-btn chevron-btn" onclick="toggleCard('${doc.id}')" title="展開/收合詳情">
+      <button type="button" class="quick-icon-btn chevron-btn js-toggle-card" title="展開/收合詳情">
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
       </button>
     `;
@@ -649,8 +845,8 @@ function list(doc) {
       <div class="member-card-compact-header">
         <div class="d-flex flex-column gap-1 flex-grow-1 overflow-hidden">
           <div class="d-flex align-items-center gap-2 overflow-hidden">
-            <span class="member-compact-name">${d.name || ''}</span>
-            <span class="glow-badge py-0 px-2" style="font-size: 10px; border:none; background: rgba(255,255,255,0.08);">${d.leader || '未分組'}</span>
+            <span class="member-compact-name">${safeName}</span>
+            <span class="glow-badge py-0 px-2" style="font-size: 10px; border:none; background: rgba(255,255,255,0.08);">${safeLeaderOrUnassigned}</span>
             <span class="badge-dot ${d.connect ? 'connected' : 'disconnected'}" title="${connt}接觸"></span>
           </div>
           <div class="d-flex align-items-center gap-1">
@@ -658,37 +854,51 @@ function list(doc) {
             ${bagPill}
           </div>
         </div>
-        <div class="d-flex align-items-center gap-1 flex-shrink-0" onclick="event.stopPropagation()">
+        <div class="d-flex align-items-center gap-1 flex-shrink-0 js-stop-prop">
           ${phoneBtn}
           ${mapBtn}
           ${editBtn}
           ${chevronBtn}
         </div>
       </div>
-      <div class="member-card-expandable-body" id="body-${doc.id}" style="display: none;" onclick="event.stopPropagation()">
+      <div class="member-card-expandable-body js-stop-prop" id="body-${escapeAdminHtml(docId)}" style="display: none;">
         <div class="member-details pt-2 mt-2" style="border-top: 1px solid var(--glass-border);">
           <div class="row g-2" style="font-size: 12px;">
-            <div class="col-6"><span class="text-muted">入信：</span>${doc.id.split('A')[0]}</div>
-            <div class="col-6"><span class="text-muted">年齡：</span><span style="color: ${yearsold > 35 ? '#FFA100' : (yearsold < 18 ? '#00F3FF' : 'inherit')}">${yearsold}歲 (${bornStr || '無'})</span></div>
-            <div class="col-6"><span class="text-muted">介紹人：</span>${[guide0, guide1].filter(Boolean).join(', ') || '無'}</div>
-            <div class="col-6"><span class="text-muted">世話人：</span>${d.sewajin || '無'}</div>
-            <div class="col-12"><span class="text-muted">電話：</span>${d.phone ? `${d.phone} (手機)` : ''} ${d.tel ? `${d.tel} (市話)` : ''}</div>
-            <div class="col-12" onclick="openGoogleMaps('${d.adress || ''}')" style="cursor: pointer; color: #00F3FF; word-break: break-all;">
-              <span class="text-muted">地址：</span><u>${d.adress || '無'}</u>
+            <div class="col-6"><span class="text-muted">入信：</span>${safeJoinDate}</div>
+            <div class="col-6"><span class="text-muted">年齡：</span><span style="color: ${safeAgeColor}">${yearsold}歲 (${safeBornStr || '無'})</span></div>
+            <div class="col-6"><span class="text-muted">介紹人：</span>${safeGuidesJoined}</div>
+            <div class="col-6"><span class="text-muted">世話人：</span>${safeSewajinOrNone}</div>
+            <div class="col-12"><span class="text-muted">電話：</span>${safePhone ? `${safePhone} (手機)` : ''} ${safeTel ? `${safeTel} (市話)` : ''}</div>
+            <div class="col-12 js-open-map" style="cursor: pointer; color: #00F3FF; word-break: break-all;">
+              <span class="text-muted">地址：</span><u>${safeAdressOrNone}</u>
             </div>
             <div class="col-12 mt-1 pt-1" style="border-top: 1px dashed rgba(255,255,255,0.08);">
               <span class="text-muted">本月秀勉排程：</span>
-              <span class="${sched.study ? 'text-success fw-bold' : 'text-muted'}">${sched.study ? '✓ 已安排 (' + sched.studyDate + ')' : '未安排'}</span>
+              <span class="${sched.study ? 'text-success fw-bold' : 'text-muted'}">${sched.study ? '✓ 已安排 (' + safeStudyDate + ')' : '未安排'}</span>
               <span class="text-muted mx-2">|</span>
               <span class="text-muted">換神光袋：</span>
-              <span class="${sched.bag ? 'text-warning fw-bold' : 'text-muted'}">${sched.bag ? '✓ 已安排 (' + sched.bagDate + ')' : '未安排'}</span>
+              <span class="${sched.bag ? 'text-warning fw-bold' : 'text-muted'}">${sched.bag ? '✓ 已安排 (' + safeBagDate + ')' : '未安排'}</span>
             </div>
-            ${d.note ? `<div class="col-12"><div class="p-2 rounded mt-1" style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); font-size: 12px;"><span class="text-muted">備註：</span>${d.note}</div></div>` : ''}
+            ${safeNote ? `<div class="col-12"><div class="p-2 rounded mt-1" style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); font-size: 12px;"><span class="text-muted">備註：</span>${safeNote}</div></div>` : ''}
           </div>
         </div>
       </div>
     `;
     card.innerHTML = cardHtml;
+    card.querySelectorAll('.js-stop-prop').forEach((el) => {
+      el.addEventListener('click', (e) => e.stopPropagation());
+    });
+    card.querySelectorAll('.js-open-map').forEach((el) => {
+      el.addEventListener('click', () => openGoogleMaps(rawAdress));
+    });
+    const cardEditBtn = card.querySelector('.js-edit-member');
+    if (cardEditBtn) {
+      cardEditBtn.addEventListener('click', () => set(docId));
+    }
+    const cardChevronBtn = card.querySelector('.js-toggle-card');
+    if (cardChevronBtn) {
+      cardChevronBtn.addEventListener('click', () => toggleCard(docId));
+    }
     cardList.appendChild(card);
   }
 }
@@ -854,11 +1064,8 @@ function add(join) {
         modalInstance.hide();
       }
 
-      // 重新整理名單並同步無個資公開名冊
+      // 同步無個資公開名冊（名單畫面由 Firestore 即時監聽自動更新並跳出通知）
       syncPublicMemberDirectoryFromClient();
-      db.collection('member').get().then(snap => { data = snap; });
-      const currentLeader = document.getElementById('leader') ? document.getElementById('leader').value : '青年部';
-      getDate(currentLeader || '青年部');
     })
     .catch((err) => {
       console.error("儲存成員資料失敗:", err);
@@ -955,9 +1162,6 @@ function set_up(o) {
         modalInstance.hide();
       }
       syncPublicMemberDirectoryFromClient();
-      db.collection('member').get().then(snap => { data = snap; });
-      const currentLeader = document.getElementById('leader') ? document.getElementById('leader').value : '青年部';
-      getDate(currentLeader || '青年部');
     })
     .catch((err) => {
       console.error("更新成員資料失敗:", err);
@@ -995,9 +1199,6 @@ function del(n, o) {
           modalInstance.hide();
         }
         syncPublicMemberDirectoryFromClient();
-        db.collection('member').get().then(snap => { data = snap; });
-        const currentLeader = document.getElementById('leader') ? document.getElementById('leader').value : '青年部';
-        getDate(currentLeader || '青年部');
       })
       .catch((e) => {
         console.error("刪除失敗:", e);

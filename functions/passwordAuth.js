@@ -822,6 +822,16 @@ function createBindCadreGoogleHandler({ db, adminAuth, serverTimestamp, resolveC
       );
       return;
     }
+    if (decoded.email_verified !== true) {
+      sendAuthError(
+        res,
+        403,
+        "EMAIL_NOT_VERIFIED",
+        "Google 帳號 Email 尚未通過驗證，無法進行幹部綁定",
+        "Authenticated Google account email is not verified."
+      );
+      return;
+    }
 
     const rateKeys = buildRateLimitKeys("bindCadreGoogle", req, [email, decoded.uid]);
     const accountRateCheck = limiter.check(rateKeys);
@@ -963,6 +973,16 @@ function createBindCadreGoogleHandler({ db, adminAuth, serverTimestamp, resolveC
         email: binding.email
       });
     } catch (err) {
+      if (err && (err.statusCode === 409 || err.code === "ALREADY_BOUND")) {
+        sendAuthError(
+          res,
+          409,
+          "ALREADY_BOUND",
+          err.message,
+          "This cadre name is already bound to another Google account."
+        );
+        return;
+      }
       if (logger && typeof logger.error === "function") {
         logger.error("Error completing bindCadreGoogle:", err && err.message ? err.message : err);
       }

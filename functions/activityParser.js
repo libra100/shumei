@@ -9,12 +9,84 @@ const { matchEditorLineUser } = require("./activityReminders");
 const DATE_PATTERN = /(?:\d{4}\s*[\/\-年]\s*)?\d{1,2}\s*[\/\-月]\s*\d{1,2}\s*日?/;
 const EXPLICIT_ASSIGN_PREFIX = /^(?:設定負責人|指定負責人|指派負責人|設定活動負責人|指定活動負責人|指派活動負責人|更新負責人|變更負責人|負責人設定)(?:[\s:：\n]|$)/;
 const EXPLICIT_ASSIGN_PHRASE = /(?:設定|指定|指派|更新|變更|改為|補上|補填).*負責人|負責人(?:設定|指定|指派|改為|更新為|為|是)/;
-const EXPLICIT_CREATE_PREFIX = /^(?:新增活動|發布活動|發佈活動|登錄活動|登記活動|建立活動|排入活動|活動登錄|活動登記|活動排程|下月活動安排|本月活動安排|(?:\d{1,2}月(?:份)?)?(?:活動|行程|日程)(?:登錄|登記|排程|安排))(?:[\s:：\n]|$)/;
-const EXPLICIT_CREATE_PHRASE = /(?:新增|發布|發佈|登錄|登記|建立|排入|安排)(?:下個?月|本月)?(?:的)?(?:活動|行程|日程)/;
+const EXPLICIT_CREATE_PREFIX = /^(?:新增活動|增加活動|新增行程|增加行程|發布活動|發佈活動|登錄活動|登記活動|建立活動|排入活動|活動登錄|活動登記|活動排程|下月活動安排|本月活動安排|(?:\d{1,2}月(?:份)?)?(?:活動|行程|日程)(?:登錄|登記|排程|安排))(?:[\s:：\n]|$)/;
+const EXPLICIT_CREATE_PHRASE = /(?:新增|增加|發布|發佈|登錄|登記|建立|排入|安排)(?:下個?月|本月)?(?:的)?(?:活動|行程|日程)/;
 const ACTIVITY_QUERY_ONLY = /^(?:活動|活動查詢|查詢活動|近期活動|活動日程|本月活動|下月活動|活動清單|活動負責人)$/;
 const SEMINAR_NOTE_EXCLUSION = /(?:座談會?(?:紀錄|心得|登記)|(?:跟|與)[^\s，。,、]{1,8}座談)/;
 const ACTIVITY_CONTEXT_CUE = /(?:負責人|活動|集會|研修|營隊|農法|種子|交換會|參拜|茶會|工作坊|法會|月次祭|感恩祭|地點)/;
 const VALID_CATEGORIES = ["研修營隊", "青年座談", "自然農法", "特別集會"];
+
+/**
+ * 判斷訊息是否為「查詢活動」（支援「這個月活動」、「本月活動」、「下個月有什麼活動」、「1月活動」、「近期活動」等自然語句）
+ * @param {string} rawText
+ * @param {{ year: number, month: number, day: number }|null} [taipeiDate]
+ * @returns {{ isQuery: boolean, mode?: "month"|"upcoming", targetYear?: number, targetMonth?: number }}
+ */
+function parseActivityQueryIntent(rawText, taipeiDate = null) {
+  const cleaned = String(rawText || "").replace(/@shumei\s+helper/gi, "").trim();
+  if (!cleaned) return { isQuery: false };
+
+  // 排除活動建檔、指派負責人、建議反饋、含具體月日的訊息或多行列表
+  if (EXPLICIT_CREATE_PREFIX.test(cleaned) || EXPLICIT_CREATE_PHRASE.test(cleaned)) {
+    return { isQuery: false };
+  }
+  if (EXPLICIT_ASSIGN_PREFIX.test(cleaned) || EXPLICIT_ASSIGN_PHRASE.test(cleaned)) {
+    return { isQuery: false };
+  }
+  if (/^(?:建議|反饋|許願|功能建議|升級建議|回報問題|系統建議)(?:\s+|：|:)/.test(cleaned)) {
+    return { isQuery: false };
+  }
+  const lines = cleaned.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const datedLines = lines.filter(l => DATE_PATTERN.test(l));
+  if (datedLines.length >= 2 || DATE_PATTERN.test(cleaned)) {
+    return { isQuery: false };
+  }
+
+  // 避免攔截座談會查詢（例如「本月座談會」）
+  const hasActivityWord = /活動|行程|日程/.test(cleaned);
+  if (cleaned.includes("座談") && !hasActivityWord) {
+    return { isQuery: false };
+  }
+
+  const refYear = (taipeiDate && taipeiDate.year) || new Date().getFullYear();
+  const refMonth = (taipeiDate && taipeiDate.month) || (new Date().getMonth() + 1);
+
+  // 1. 指定月份（例如「1月活動」、「請問12月有什麼活動嗎」、「3月份活動日程」）
+  const specificMonthMatch = cleaned.match(/(\d{1,2})\s*月(?:份)?(?:的|有什麼|有哪些|有什么|查詢|清單|安排|行程|日程|活動|\s)*(?:活動|行程|日程)/);
+  if (specificMonthMatch) {
+    const m = parseInt(specificMonthMatch[1], 10);
+    if (m >= 1 && m <= 12) {
+      const targetYear = (refMonth >= 11 && m <= 2) ? (refYear + 1) : refYear;
+      return { isQuery: true, mode: "month", targetYear, targetMonth: m };
+    }
+  }
+
+  // 2. 這個月／本月／當月（例如「這個月活動」、「這個月有什麼活動？」、「本月活動」）
+  if (/(?:這個?月|這月|本月|當月)(?:份|的|有什麼|有哪些|有什么|查詢|清單|安排|行程|日程|活動|\s)*(?:活動|行程|日程)/.test(cleaned)) {
+    return { isQuery: true, mode: "month", targetYear: refYear, targetMonth: refMonth };
+  }
+
+  // 3. 下個月／下月／次月（例如「下個月活動」、「下月有什麼活動」）
+  if (/(?:下個?月|下月|次月)(?:份|的|有什麼|有哪些|有什么|查詢|清單|安排|行程|日程|活動|\s)*(?:活動|行程|日程)/.test(cleaned)) {
+    const targetYear = refMonth === 12 ? refYear + 1 : refYear;
+    const targetMonth = refMonth === 12 ? 1 : refMonth + 1;
+    return { isQuery: true, mode: "month", targetYear, targetMonth };
+  }
+
+  // 4. 一般近期活動查詢
+  if (
+    ACTIVITY_QUERY_ONLY.test(cleaned) ||
+    cleaned.includes("近期活動") ||
+    cleaned.includes("活動日程") ||
+    cleaned.includes("活動負責人") ||
+    cleaned.includes("活動清單") ||
+    /(?:最近|接下來|近期|查詢|查看|有什麼|有哪些)(?:的)?活動/.test(cleaned)
+  ) {
+    return { isQuery: true, mode: "upcoming" };
+  }
+
+  return { isQuery: false };
+}
 
 /**
  * 判斷訊息是否為「補設定／變更既有活動負責人」意圖
@@ -24,6 +96,7 @@ const VALID_CATEGORIES = ["研修營隊", "青年座談", "自然農法", "特�
 function isActivityAssignIntent(text) {
   const trimmed = String(text || "").trim();
   if (!trimmed || ACTIVITY_QUERY_ONLY.test(trimmed)) return false;
+  if (parseActivityQueryIntent(trimmed).isQuery) return false;
   if (EXPLICIT_CREATE_PREFIX.test(trimmed) || EXPLICIT_CREATE_PHRASE.test(trimmed)) return false;
   if (EXPLICIT_ASSIGN_PREFIX.test(trimmed)) return true;
   // 若同時包含「設定/指定/改為/補上...負責人」且不是多行建檔清單，視為補設定負責人
@@ -41,6 +114,7 @@ function isActivityAssignIntent(text) {
 function isActivityCreateIntent(text, isPrivateChat = false) {
   const trimmed = String(text || "").trim();
   if (!trimmed || ACTIVITY_QUERY_ONLY.test(trimmed)) return false;
+  if (parseActivityQueryIntent(trimmed).isQuery) return false;
   if (isActivityAssignIntent(trimmed)) return false;
 
   // 明確指令（私聊與群組皆觸發）
@@ -59,7 +133,7 @@ function isActivityCreateIntent(text, isPrivateChat = false) {
   if (!isPrivateChat) return false;
 
   // 排除淨靈打卡、靈線個資查詢、建議反饋、個人座談會紀錄
-  if (/淨靈|施光|御光|jyorei/i.test(trimmed)) return false;
+  if (/淨靈|御光|jyorei/i.test(trimmed)) return false;
   if (/介紹人|世話人|下線|靈線|電話|住址|地址/.test(trimmed)) return false;
   if (/^(?:建議|反饋|許願|功能建議|升級建議|回報問題|系統建議)(?:\s+|：|:)/.test(trimmed)) return false;
   if (SEMINAR_NOTE_EXCLUSION.test(trimmed)) return false;
@@ -308,6 +382,7 @@ function matchTargetActivity(eventsList = [], targetTitle = "", targetDateStr = 
 }
 
 module.exports = {
+  parseActivityQueryIntent,
   isActivityAssignIntent,
   isActivityCreateIntent,
   normalizeDateTimeForActivity,
