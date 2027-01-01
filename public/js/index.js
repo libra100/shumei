@@ -132,35 +132,43 @@ async function submitLeaderPassword(event) {
   };
 
   try {
-    // 優先使用後端 Cloud Function 驗證並簽發具備 { cadre: true, canEdit: true } Claims 之 Custom Token
-    let verifiedByServer = false;
+    // 嚴格透過後端 Cloud Function 驗證並簽發具備 { cadre: true, canEdit: true } Claims 之 Custom Token
+    let resp;
     try {
-      const resp = await fetch(`${FUNCTIONS_BASE_URL}/verifyCadrePassword`, {
+      resp = await fetch(`${FUNCTIONS_BASE_URL}/verifyCadrePassword`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ password: entered })
       });
-      if (resp.status === 403) {
-        const errData = await resp.json().catch(() => ({}));
-        setErrorUI(errData.error || '密碼錯誤，請重新確認後再試');
-        return;
-      }
-      if (resp.ok) {
-        const data = await resp.json();
-        if (data && data.ok && data.customToken) {
-          isHandlingGoogleBindRedirect = true;
-          await auth.signInWithCustomToken(data.customToken);
-          verifiedByServer = true;
-        }
-      }
     } catch (cfErr) {
-      console.warn("Cloud Function 驗證連線失敗，切換至相容備援模式:", cfErr);
-    }
-
-    if (!verifiedByServer) {
-      setErrorUI('無法連線幹部驗證伺服器，請稍後重試（請確認網路正常）');
+      console.error("幹部驗證服務連線失敗:", cfErr);
+      setErrorUI('無法連線至幹部驗證服務，請確認網路連線後再試');
       return;
     }
+
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      let fallbackMsg = '驗證失敗，請稍後再試';
+      if (resp.status === 400) {
+        fallbackMsg = '請輸入有效的幹部管理密碼';
+      } else if (resp.status === 401 || resp.status === 403) {
+        fallbackMsg = '幹部密碼錯誤，請重新確認後再試';
+      } else if (resp.status === 429) {
+        fallbackMsg = '密碼驗證失敗次數過多，已暫時鎖定，請稍後再試';
+      } else if (resp.status === 503) {
+        fallbackMsg = '伺服器尚未完成幹部密碼驗證設定或暫時無法讀取，請聯絡管理員';
+      }
+      setErrorUI(data.error || fallbackMsg);
+      return;
+    }
+
+    if (!data || !data.ok || !data.customToken) {
+      setErrorUI(data.error || '伺服器未回傳有效的登入憑證，請聯絡管理員');
+      return;
+    }
+
+    isHandlingGoogleBindRedirect = true;
+    await auth.signInWithCustomToken(data.customToken);
 
     setLeaderSessionFlags({ canEdit: true, cadreName: '幹部 (密碼登入)' });
 
@@ -322,27 +330,46 @@ async function submitGoogleCadreBinding(event) {
 
   try {
     const idToken = await user.getIdToken();
-    const resp = await fetch(`${FUNCTIONS_BASE_URL}/bindCadreGoogle`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${idToken}`
-      },
-      body: JSON.stringify({ password, name: inputName })
-    });
+    let resp;
+    try {
+      resp = await fetch(`${FUNCTIONS_BASE_URL}/bindCadreGoogle`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${idToken}`
+        },
+        body: JSON.stringify({ password, name: inputName })
+      });
+    } catch (cfErr) {
+      console.error("bindCadreGoogle 驗證服務連線失敗:", cfErr);
+      setBindError('無法連線至幹部綁定驗證服務，請確認網路連線後再試');
+      return;
+    }
 
+    const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      const errData = await resp.json().catch(() => ({}));
-      setBindError(errData.error || '驗證失敗，請確認密碼與帳號設定');
+      let fallbackMsg = '幹部綁定驗證失敗，請稍後再試';
+      if (resp.status === 400) {
+        fallbackMsg = '請完整輸入有效的姓名與幹部認證密碼';
+      } else if (resp.status === 401) {
+        fallbackMsg = 'Google 登入憑證已失效，請重新登入後再試';
+      } else if (resp.status === 403) {
+        fallbackMsg = '幹部密碼錯誤，請重新確認後再試';
+      } else if (resp.status === 409) {
+        fallbackMsg = '此幹部姓名已綁定其他 Google 帳號，請聯絡管理員協助處理';
+      } else if (resp.status === 429) {
+        fallbackMsg = '驗證失敗次數過多，已暫時鎖定，請稍後再試';
+      } else if (resp.status === 503) {
+        fallbackMsg = '伺服器尚未完成幹部密碼驗證設定或暫時無法讀取，請聯絡管理員';
+      }
+      setBindError(data.error || fallbackMsg);
       return;
     }
 
-    const data = await resp.json().catch(() => null);
     if (!data || !data.ok) {
-      setBindError((data && data.error) || '綁定失敗，請稍後再試');
+      setBindError(data.error || '幹部綁定失敗，請聯絡管理員');
       return;
     }
-
     // 強制刷新 Token 以取得最新的 Custom Claims
     await user.getIdToken(true);
 
@@ -354,8 +381,9 @@ async function submitGoogleCadreBinding(event) {
     showLoading();
     window.location.href = '/youth/dashboard.html';
   } catch (err) {
+    isHandlingGoogleBindRedirect = false;
     console.error("Google 幹部綁定失敗:", err);
-    setBindError('無法連線至認證伺服器，請稍後再試。');
+    setBindError('綁定失敗：' + (err.message || '請稍後再試或聯絡管理員'));
   }
 }
 
